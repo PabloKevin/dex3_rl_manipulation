@@ -1,0 +1,593 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>G1 Picker System Overview</title>
+<style>
+ @page{size:A4;margin:12mm}
+ body{font-family:"DejaVu Sans",sans-serif;font-size:9.5pt;line-height:1.35;color:#111;background:#fff}
+ h1{font-size:17pt;margin:0 0 4pt 0} h2{font-size:12.5pt;margin:14pt 0 4pt 0;border-bottom:1px solid #888}
+ h3{font-size:10.5pt;margin:9pt 0 3pt 0}
+ pre{font-family:"DejaVu Sans Mono",monospace;font-size:6.8pt;line-height:1.15;background:#f4f4f4;
+     border:1px solid #ccc;padding:5pt;margin:4pt 0;break-inside:avoid}
+ h3{break-after:avoid} tr{break-inside:avoid}
+ table{border-collapse:collapse;font-size:8.2pt;margin:4pt 0} td,th{border:1px solid #999;padding:2pt 4pt;vertical-align:top}
+ th{background:#e6e6e6} code{font-family:"DejaVu Sans Mono",monospace;font-size:8.3pt}
+ .note{font-size:8.5pt;color:#333} .hi{background:#fff3c4} pre.w{font-size:6.1pt}
+ .real{background:#dff0d8;border:1px solid #6a6;padding:0 3pt;font-size:7.8pt;font-weight:bold;white-space:nowrap}
+ .sim{background:#fbe3c8;border:1px solid #c80;padding:0 3pt;font-size:7.8pt;font-weight:bold;white-space:nowrap}
+ .box{border:1px solid #888;padding:4pt 6pt;margin:4pt 0;background:#fafafa}
+</style></head><body>
+
+<h1>G1 Apple Picker &mdash; how the sim2real stack works</h1>
+<p class="note">Scope: <code>apple_picker/g1_launch.sh</code> and what it starts; focus on the RL (toy) path through the
+dual daemon. First written 2026-10-17; <b>updated 2026-12-12</b> from the code in <code>~/g1_fruits_picker</code>
+(g1_dual <b>dual-3</b> on the onboard v20 base = <code>backup_pre_estop_2026-10-12/onboard</code>, md5 95a864ae),
+<code>~/dex3_rl_manipulation/sim2real</code> and the robot logs. Items marked <b>[Unitree]</b> are about the robot's closed
+firmware: general knowledge, not something this repo shows.</p>
+<div class="box"><b>How to read the status marks.</b>
+<span class="real">REAL 10-21</span> = ran on the real robot. The last robot session was
+<b>2026-10-21, 17:10&ndash;17:15</b> (launcher session <code>session_2026-10-21_17-10-41_toy</code>, daemon dual-3,
+sim2real code = commit <code>3227fc5</code> "Grasp policy sim2real", committed one minute after that run).
+<span class="sim">SIM ONLY</span> = built or changed after that session; tested in Isaac / offline / loopback, <b>never on the
+robot</b>. Anything without a mark is unchanged since the 2026-10-17 report.
+<code>~/g1_fruits_picker</code> has had no change since 2026-10-21, so the whole robot side (daemon, launcher, dashboard,
+camera scripts) is still the tested version.</div>
+
+<h2>0. What changed since 2026-10-17</h2>
+<h3>0.1 On the real robot <span class="real">REAL 10-21</span> &mdash; the last tested version</h3>
+<table>
+<tr><th>Area</th><th>Change (date built)</th><th>Robot evidence</th></tr>
+<tr><td>Dual daemon</td><td><b>dual-3</b> deployed (base still v20 md5 95a864ae): <code>dds_poll</code> (no Python in the DDS
+receive thread, newest sample every 2 ms), <code>ls_latest</code>, <code>pub_weight</code> (shutdown weight ramp), ARM MODE
+switch (sticky RL), dual-2 waist refinement (200 Hz hold along the streamed waist dq), dual-3 WAIST_KP eased over 0.5 s,
+opt-in <code>--waist_kp</code>.</td><td>daemon log "dual daemon up (dual-3, base md5 95a864ae)", "dds_poll: polled", "[pub-proc]
+arm_sdk weight follows". Finding #13 of 2026-10-17 is closed.</td></tr>
+<tr><td>Policy on the Jetson</td><td><b>Onboard runner</b> <code>rl_runner.py</code> (10-19): its own py3.8 process on the
+Jetson, numpy MLP + URDF FK (pinocchio), 50 Hz on <code>rt/arm_rl/cmd</code>; laptop only sends goals / start / stop on
+<code>rt/rl_onboard/ctl</code>. Enabled by <code>--onboard</code> in the toy args. OpenBLAS threads pinned to 1 after it ran at
+32 Hz on the first day.</td><td>last session: 50.1 Hz, 0 late steps, compute max 2.8 ms.</td></tr>
+<tr><td>Robot reach policy</td><td><b>AppleArmPose-v1</b> (run <code>apple_arm_pose/2026-10-19_13-31-55</code>, 35 in / 7 out,
+goal = point + palm normal (+ finger direction)): staging point (dashboard "stage", 0.22 m) &rarr; apple.</td><td>last run:
+apple goal reached 3 of 4 (pocket 1.1&ndash;1.5 cm, normal 5&ndash;13&deg;).</td></tr>
+<tr><td>Onboard vision</td><td><code>vision_onboard</code> (10-21): RF-DETR 560 as a TensorRT FP16 engine on the Jetson GPU, same
+<code>/fruits_detected_raw</code> output; <code>g1_launch.py --vision onboard</code> (toy profile; falls back to the laptop
+locator). <code>fruits_to_torso</code> stays on the laptop.</td><td>6.0 frames/s (camera-limited: head camera now 424&times;240 @
+6 fps), ~60 ms per frame.</td></tr>
+<tr><td>Harvest toy</td><td><code>toy_harvest.py</code> (10-19&hellip;10-21): autonomous harvest. Waist scan, lowest apple first,
+AIM by an offline reach-map look-up (no run-time IK), policy approach, pregrasp cup, grasp (picker close or
+<code>--grasp_mode policy</code>), twist, detach (replays the approach path backwards), held check (camera, then finger travel),
+basket deposit with the waist at &minus;15..0&deg;, trunk detection from the camera, voice clips, grip %.</td><td>10-20 12:09: 6/6
+picked. 10-21: picker-close runs 15 picked out of 40 attempts. The learned grasp (spindle-v2) picked 0 of 12, with
+"NO GRIP in 4 s" on every try.</td></tr>
+<tr><td>Follow toy</td><td><code>toy_follow.py</code> + <code>follow_listener.py</code> (10-21): follow an apple held by a person,
+waist thread keeps it in view, voice "grasp"/"reach" (vosk, English + Spanish); laptop policy (not onboard).</td><td>6 robot runs
+10-21 14:06&ndash;15:02; 3 grasps in total; two runs ended on the <b>motor temperature 96 &deg;C</b> stop.</td></tr>
+<tr><td>Camera recorder</td><td><code>frame_recorder.py</code> tap in <code>live_locator</code> (10-17): colour + depth +
+annotated frames while the arm moves.</td><td>17k colour / 14k depth frames recorded by 10-20. <b>Not recorded with
+<code>--vision onboard</code></b> (the laptop locator is not running).</td></tr>
+<tr><td>Clock / DDS fixes</td><td>toy-side detection stamp lag (robot clock was 1.45 s behind); runner SPDP 1 s / lease 30 s; toy
+checks the runner right after connect; one Ctrl-C ends toy and launcher.</td><td>used in all 10-21 sessions.</td></tr>
+</table>
+
+<h3>0.2 After the last robot test <span class="sim">SIM ONLY</span> &mdash; not run on the robot</h3>
+<table>
+<tr><th>Area</th><th>Change (date)</th><th>State</th></tr>
+<tr><td>Reach policy</td><td><b>AppleArmPose-v5</b> (11-13; run <code>apple_arm_pose_v5/2026-11-13_05-14-18</code>): 37 in = v1's 35
++ a "fruit" flag + waist yaw; fruit keep-out (hand/forearm must not sweep the fruit), hold reward, robot shoulder-roll limit,
+tracked goals. One fruit goal, no staging point.</td><td>Isaac harvest bench (32 trees, scripted grasp): v1 28% &rarr; <b>v5 + aim map +
+tracking 62%</b>.</td></tr>
+<tr><td>Aim map ("waist policy")</td><td><code>envs/mdp/aim.py</code>, <code>scripts/build_aim_map.py</code> &rarr;
+<code>aim_map_v5</code>: Q(apple vs shoulder, palm heading, tilt, waist yaw) fitted on 82k rollouts of the frozen v5;
+chooses waist yaw + approach direction, and "skip" when Q &asymp; 0 (out of reach).</td><td>sim; numpy port
+<code>sim2real/aim_map.py</code> written (11-14).</td></tr>
+<tr><td>Grasp</td><td><b>AppleGraspArmPose-v2 / v3</b> (11-13/14): fingers only, behind the frozen v5 + aim map; warm start from
+spindle-v3. Bench options: wrist-roll twist 60&deg;, finger stiffness ramp at the confirmed grip (<code>--grip_kp 3</code>),
+roll-down, <code>--skip_q</code>.</td><td>bench (80 trees): 72% of the attempted apples (78% with twist + grip_kp,
+within seed noise). Fingers-only PPO looks saturated.</td></tr>
+<tr><td>sim2real I/O</td><td><code>arm_pose_io.py</code>: v5 37-input layout (<code>N_IN_V5</code>, <code>Goal.fruit</code>,
+<code>make_fruit_plan</code>); <code>aim_map.py</code> (numpy, py3.8).</td><td class="hi"><b>Not wired in</b>: no toy calls them, the
+onboard runner (unchanged since 10-19) still builds 35 inputs, and no v5 <code>.npz</code> export is in
+<code>onboard/policies</code>. Running v5 on the robot needs toy_harvest + runner changes, an export, a loopback test, then a robot
+test.</td></tr>
+<tr><td>Other</td><td>ML-course harvest-success classifier (<code>ml_project/</code>, sim data); sim harvest video script.</td><td>offline
+analysis only; not part of the robot stack.</td></tr>
+</table>
+<p class="note">Everything in sections 1&ndash;9 below describes the <b>robot-tested</b> stack unless it carries a
+<span class="sim">SIM ONLY</span> mark.</p>
+
+<h2>1. The system in one picture (SysML block definition)</h2>
+<pre>
+                        «system» G1 Apple-Picking System
+ ┌────────────────────────────┐   one Ethernet cable, 192.168.123.0/24   ┌───────────────────────────────────┐
+ │ «block» LAPTOP (your PC)   │◄════════════════════════════════════════►│ «block» UNITREE G1 ROBOT          │
+ │ enp62s0                    │   DDS (UDP) for data + ssh for control   │                                   │
+ │ distrobox humble-box       │                                          │ ┌───────────────────────────────┐ │
+ │  ROS 2 Humble + conda env  │                                          │ │ «block» Jetson Orin NX  .164  │ │
+ │  g1_dex3_sim2real (torch)  │                                          │ │ user computer, Ubuntu, py3.8  │ │
+ │                            │                                          │ │ dual daemon + cameras         │ │
+ │                            │                                          │ │ + rl_onboard (policy, opt.)   │ │
+ │                            │                                          │ │ + vision_onboard (TRT, opt.)  │ │
+ │ subsystems:                │                                          │ └──────────────┬────────────────┘ │
+ │  Launcher / Supervisor     │                                          │                │ DDS (internal)   │
+ │  Perception                │                                          │ ┌──────────────▼────────────────┐ │
+ │  Task logic (SM or toy)    │                                          │ │ «block» Motion-control board  │ │
+ │  RL policy (or on Jetson)  │                                          │ │ [Unitree] .161: loco/balance  │ │
+ │  Operator UI (dashboard)   │                                          │ │ controller, arm_sdk arbiter,  │ │
+ └─────────────▲──────────────┘                                          │ │ publishes rt/lowstate 500 Hz  │ │
+               │ browser :8765                                           │ └──────────────┬────────────────┘ │
+ ┌─────────────┴──────┐                                                  │                │ motor bus        │
+ │ «actor» Operator   │──────── Unitree wireless remote (radio) ────────►│ ┌──────────────▼────────────────┐ │
+ └────────────────────┘                                                  │ │ 29 joint motors + drivers     │ │
+                                                                         │ │ (legs 0-11, waist 12-14,      │ │
+                                                                         │ │  L arm 15-21, R arm 22-28)    │ │
+                                                                         │ │ 2 x Dex3 hands (7 DoF,tactile)│ │
+                                                                         │ │ RealSense D435i head camera   │ │
+                                                                         │ └───────────────────────────────┘ │
+                                                                         └───────────────────────────────────┘
+</pre>
+<p><b>Key idea:</b> the laptop thinks (perception, task logic, the neural network); the Jetson owns the motor stream
+(it is the only writer of <code>rt/arm_sdk</code>); the Unitree board and the motor drivers do the real-time servo.
+The laptop never writes <code>rt/arm_sdk</code> itself (PickerIO refuses to start otherwise).
+<span class="real">REAL 10-21</span> Since 10-19 the reach policy can also run <b>on the Jetson</b> (<code>--onboard</code>: the
+laptop plans the goals and drives the hand, the Jetson closes the 50 Hz arm loop), and since 10-21 the fruit detector can run
+on the Jetson GPU (<code>--vision onboard</code>). The last robot session used both.</p>
+
+<h2>2. What runs where (allocation)</h2>
+<table>
+<tr><th>Node</th><th>Process / firmware</th><th>Started by</th><th>Role</th></tr>
+<tr><td rowspan="7">Laptop</td><td><code>g1_launch.sh</code> &rarr; <code>g1_launch.py</code></td><td>you</td><td>enters container+conda, starts/monitors everything, one status line, clean shutdown; starts/stops the onboard runner and onboard vision over ssh when asked</td></tr>
+<tr><td><code>live_locator.py</code> (RF-DETR, GPU) + frame recorder</td><td>launcher</td><td>camera images &rarr; fruit detections <code>/fruits_detected_raw</code>; records frames while the arm moves. <b>Not started with <code>--vision onboard</code></b></td></tr>
+<tr><td><code>fruits_to_torso.py</code></td><td>launcher</td><td>camera frame &rarr; torso frame (p = A&middot;p_cam + t) &rarr; <code>/fruits_detected_torso</code></td></tr>
+<tr><td><code>dashboard/server_dual.py</code> (FastAPI)</td><td>launcher</td><td>web UI: camera, click fruit, GO, STOP, RESET, ARM MODE switch, RUN TOY</td></tr>
+<tr><td><code>sim2real/dual/run_toy.py</code> (toy profile)</td><td>launcher</td><td>toy kinds single / visible / pose / <b>harvest</b> / <b>follow</b>: task sequence, Dex3 hand commands (incl. the learned grasp), safety watch; <b>RL arm policy at 50 Hz here</b>, or only goals when <code>--onboard</code></td></tr>
+<tr><td><code>follow_listener.py</code> (follow toy only)</td><td>run_toy</td><td>vosk speech commands (en + es) from the laptop microphone</td></tr>
+<tr><td><code>apple_picker_sm.py</code> (original profile) [+ branch_map, voice, palm]</td><td>launcher</td><td>IK/MPC picker state machine, sends pose targets / paths to the daemon</td></tr>
+<tr><td rowspan="5">Jetson</td><td><code>arm_mpc_server_dual.py</code> (parent)</td><td>ssh script</td><td>v20 daemon (ACADOS MPC, guards, 90 Hz command loop) + RL mode layer (<b>dual-3</b>)</td></tr>
+<tr><td><code>~/g1_arm_onboard/rl_onboard/rl_runner.py</code> <span class="real">REAL 10-21</span></td><td><code>rl_onboard_robot.sh</code> (launcher, ssh)</td><td>onboard RL arm policy: numpy MLP + FK, 50 Hz on <code>rt/arm_rl/cmd</code> as client "rl_onboard"; idle = sends nothing</td></tr>
+<tr><td><code>~/vision_onboard</code> (TensorRT RF-DETR) <span class="real">REAL 10-21</span></td><td>launcher (ssh)</td><td>fruit detections on the Jetson GPU, ~6 frames/s, same topic as the laptop locator</td></tr>
+<tr><td><code>arm_sdk_pub_proc</code> child (spawned)</td><td>daemon</td><td>steady <code>rt/arm_sdk</code> writer, SCHED_FIFO on core 7, + weight ramp</td></tr>
+<tr><td><code>start_cameras.sh</code> (realsense2_camera, jpeg_republisher, stream_throttle)</td><td>ssh script</td><td>camera ROS 2 topics, throttled to ~10 Hz colour / ~5 Hz depth (laptop vision); head camera 424&times;240 @ 6 fps in the 10-21 sessions</td></tr>
+<tr><td>Robot board [Unitree]</td><td>firmware</td><td>power-on</td><td>balance/locomotion, arm_sdk arbitration by weight, lowstate, remote</td></tr>
+<tr><td>Joint drivers [Unitree]</td><td>firmware</td><td>power-on</td><td>per-joint PD + current (FOC) loop, encoders, temperature</td></tr>
+</table>
+
+<h2>3. From the neural network down to the motor voltage</h2>
+<pre>
+ LVL  SUBSYSTEM              WHERE          WHAT HAPPENS                                                RATE
+ ───  ─────────────────────  ─────────────  ──────────────────────────────────────────────────────────  ────────
+  6   Operator / mission     Laptop         click apple on dashboard, GO, STOP / RESET, Ctrl-C          events
+  5   Perception             Robot→Laptop   D435i → JPEG + throttle (Jetson) → RF-DETR (laptop GPU)      ~10 Hz
+                                            → depth → fruits_to_torso → apple xyz in TORSO frame
+  4   Task logic (serial)    Laptop         harvest: SCAN→AIM→APPROACH→PREGRASP→GRASP→TWIST→DETACH→       50 Hz
+                                            HELD?→DEPOSIT (section 7.4); original SM INIT→...→DROP
+  3   RL policy              Laptop or      robot policy (10-21) = AppleArmPose-v1, obs(35) = arm q-q_def, 50 Hz
+                             Jetson         dq, goal-pocket, goal-shoulder, goal normal + finger in the   (DT .02)
+                             (--onboard)    palm frame, 2 flags, prev action → MLP (torch / numpy) → raw(7)
+                                            → q* = default + 0.5·raw → RateLimiter (v·s, a·s²)
+                                            → joint clip → lag gate (hold if cmd leads arm > 0.12 rad)
+  2   Transport              cable, or      LowCmd_ on rt/arm_rl/cmd (q,dq,kp=100,kd=10; waist slot 12)  50 Hz
+                             Jetson-local   + "hb" on rt/arm_rl/ctl 20 Hz, keep-alive repeat if gap>60 ms
+                             (--onboard)    onboard: laptop → rt/rl_onboard/ctl goals/start/stop/hb only
+  1c  RL mode layer          Jetson parent  dds_poll (newest sample) → RlMode.submit: joint-limit clamp  2 ms poll
+                                            → writes v20's arm.qref_q/dq/kp/kd/qref_t                    100 Hz tick
+  1b  v20 command loop       Jetson parent  zero-order hold of qref; stale>0.25 s→HOLD; |q*-q|>1.2→FREEZE 90 Hz
+                                            legs kp=kd=0, waist hold kp 380 → 29-joint arrays → shm
+  1a  Stream writer          Jetson child   read shm → rt/arm_sdk (+ weight slot 29 = 1 - release)        90 Hz
+  0b  Arbitration [Unitree]  robot board    weight=1: arm/waist joints follow arm_sdk; legs stay with     ~500 Hz
+                                            the balance controller; weight→0: controller takes arms back
+  0a  Joint servo [Unitree]  motor driver   τ* = kp·(q* − q) + kd·(dq* − dq) + τ_ff                       ~kHz
+                                            current loop (FOC): τ* → i_q* → PWM duty on battery DC bus   10s kHz
+                                            (~48-54 V) → 3-phase voltages → phase currents → torque
+  ──  Sensing back           encoders, IMU  rt/lowstate: q, dq, τ_est, temperature, remote bytes          500 Hz
+                                            → Jetson daemon AND laptop (same multicast topic)
+</pre>
+<p><b>What the motor actually receives</b> is not a voltage or a torque from us but a <i>PD set-point</i> per joint:
+(q*, dq*, kp, kd, &tau;_ff). The driver closes the loop locally at high rate. Example: RL mode kp&nbsp;=&nbsp;100&nbsp;N&middot;m/rad,
+so an error of 0.1&nbsp;rad pushes 10&nbsp;N&middot;m; kd&nbsp;=&nbsp;10 adds damping. The policy was trained in Isaac with the same
+PD 100/10 and no feed-forward, which is why the real stack sends &tau;_ff&nbsp;=&nbsp;0 in RL mode (gravity makes the arm
+sag &asymp; g(q)/kp below the target, exactly as in sim). v20's own gains: arm MPC kp 390/kd 10 (set by the launch script),
+hold kp 400/kd 12, waist kp 380/kd 10.</p>
+
+<h2>4. Sensing: everything the robot knows</h2>
+<p>Three groups: <b>proprioception</b> (the body: joints, IMU), <b>exteroception</b> (the world: camera, lidar)
+and <b>touch</b> (the Dex3 pads), plus operator inputs and health data. Field names are from the SDK messages
+(<code>unitree_hg</code> IDL).</p>
+<pre class="w">
+ SOURCE (physical)                 MESSAGE . FIELDS                                  RATE    READ BY → USED FOR
+ ────────────────────────────────  ────────────────────────────────────────────────  ──────  ──────────────────────────────
+ 29 joint encoders + drivers       rt/lowstate . motor_state[35]: q, dq, ddq,         500 Hz  daemon + toy → policy obs, FK,
+                                   tau_est, temperature[2], vol, motorstate                   guards (stuck, torque, temp)
+ pelvis IMU                        rt/lowstate . imu_state: quaternion, gyroscope,    500 Hz  nobody in control (logger only)
+                                   accelerometer, rpy, temperature
+ wireless remote                   rt/lowstate . wireless_remote[40] (buttons, sticks) 500 Hz  daemon → E-STOP L1+R1
+ Dex3 right hand: 7 motors         rt/dex3/right/state . motor_state: q, dq, tau, temp  app    toy/SM → grasp obs, hand control
+ Dex3 pads: 9 sensors x 12 cells   rt/dex3/right/state . press_sensor_state[9]:         app    toy/SM → grasp obs (9 taxels),
+                                                                                              harvest: grip / block check
+                                   pressure[12], temperature[12], lost
+ Dex3 IMU, power, error bits       rt/dex3/right/state . imu_state, power_v/a, error    app    SM → hand fault check → HALTED
+ D435i "unitree" camera (head)     /unitree/color/image_raw/compressed/throttled       ~10 Hz  live_locator → fruit detections
+   RGB 640x480, HFOV 56, VFOV 43   /unitree/aligned_depth_to_color/.../throttled       ~5 Hz   live_locator, branch_map
+   (10-21: 424x240 @ 6 fps)        /unitree/color/image_raw (on the Jetson)            6 Hz    vision_onboard (--vision onboard)
+                                   + boxes → toy_harvest: centring, trunk fit, "apple in hand?" check
+ Livox MID-360 lidar (head)        /utlidar/cloud_livox_mid, /utlidar/imu_livox_mid    -       bag recorder only (study)
+ battery BMS, main board           BmsState_ (cell V, current, SoC, temp), MainBoard    -       nobody
+ laptop microphone                 arecord (ALSA) → voice_gated                        -       SM → fruit label by voice
+   (BT headset)                    arecord → follow_listener (vosk en+es)              -       follow toy → grasp / reach / end
+ operator                          dashboard click / GO / STOP / RESET, remote, ENTER   events  toy, SM, daemon
+</pre>
+<p class="note">Also configured: an extra D455 "head" camera (calibrated) and two wrist D435if (not calibrated);
+the launcher only starts <code>--cameras unitree</code>.</p>
+
+<h3>4.1 Visual perception pipeline</h3>
+<pre>
+ ROBOT (Jetson)                                     │ LAPTOP
+ D435i 30 fps RGB + depth (realsense2_camera)       │
+  → jpeg_republisher: RGB → JPEG                    │
+  → stream_throttle: colour ~10 Hz, depth ~5 Hz ────┼─► live_locator (ROS 2; only the NEWEST frame is processed)
+    (raw aligned depth ~37 MB/s would choke the     │    1. RF-DETR on RGB (classes red_apple, green_apple, orange;
+     link: only throttled topics leave the robot)   │       score ≥ 0.3) → bounding boxes                  [GPU]
+                                                    │    2. depth inside the box: nearest depth cluster, checked
+                                                    │       against the distance the box SIZE implies (radius)
+                                                    │       → front surface depth z
+                                                    │    3. centre = surface + radius; deproject with camera_info
+                                                    │       (fx, fy, cx, cy) → p_cam            → /fruits_detected_raw
+                                                    │  fruits_to_torso: p_torso = A·p_cam + t
+                                                    │    (ArUco calibration: 55 points, mean error 5.4 mm)
+                                                    │                                         → /fruits_detected_torso
+                                                    │  toy (arm at HOME): sample for detect_s, track (3 cm gate,
+                                                    │    mean of last 20), take the track nearest the dashboard CLICK
+                                                    │    (≤ 10 cm) → torso → pelvis by FK of the waist
+                                                    │    → apple position FIXED for the whole reach
+                                                    │  harvest (REAL 10-21): no click; red_apple only, lowest
+                                                    │    first; waist turns to centre the apple; detection stamps
+                                                    │    corrected for the robot-clock lag; trunks fitted from bark
+                                                    │    pixels + depth (shown in the dashboard's MuJoCo view)
+                                                    │  branch_map (tree runs): depth → 2 cm voxels + 7 cm shell
+                                                    │    behind each surface → /apple_picker/obstacle_map (SM paths)
+ ── --vision onboard (REAL 10-21) ───────────────── │
+ vision_onboard: RF-DETR 560 TensorRT FP16          │
+  (GPU, ~60 ms/frame, 6 fps) + depth → p_cam ───────┼─► fruits_to_torso (laptop, unchanged) → toy
+  → /fruits_detected_raw + annotated image          │    no live_locator → no frame recordings
+</pre>
+<p><b>Important:</b> in the reach toys and in the harvest, vision is <b>open-loop</b> during the reach (the follow toy
+is the exception: it updates the goal every tick from new detections). The apple is measured once with the arm at home, then
+the policy runs closed-loop only on the joints. Reasons: the arm blocks the view, and the camera points 48&deg; down,
+so it never sees anything above its own height (only ~15% of the training targets are visible). Every calibration or
+depth error goes straight into the final palm error. <code>--closer_cm</code> and <code>--calib</code> correct a
+constant offset. The original picker does re-detect during the approach (redetect gate).</p>
+
+<h3>4.2 Tactile pipeline (Dex3 pads)</h3>
+<pre>
+ Dex3 right hand: 9 PressSensorState_ × 12 cells = 108 raw pressures (~100000 counts at rest; cells that never
+                  report sit at a sentinel ≤ 30001) + a temperature per cell + a "lost" counter
+   │ tactile_calibrate.py (once): the operator presses each named place → which of the 108 cells answer
+   │ tactile_force_calibrate.py (once): luggage-scale pulls per phalanx → counts per newton
+   ▼ logs/sim2real/tactile_calib.json        (careful: logs/ is git-ignored)
+ PadTactile (every step): baseline taken at grasp start → summed rise of a place's cells ÷ gain
+   ▼
+ 9 taxels [N] = thumb prox/dist · middle prox/dist · index prox/dist · palm ×3 (one link in the sim)
+   ▼ TactileFeatures
+ slip = d(taxel)/dt (9)  ·  balance = each finger vs the mean (3)  ·  per-finger level (3)
+   ▼
+ GRASP policy (44 inputs) → 7 hand targets (+ 7 arm outputs, the arm is held except the wrist)
+</pre>
+
+<h3>4.3 Where every policy input comes from</h3>
+<table>
+<tr><th>Policy</th><th>Input (dims)</th><th>Source on the real robot</th></tr>
+<tr><td rowspan="6">Arm pose v1 <span class="real">REAL 10-21</span><br>(35 in / 7 out)<br>the robot's reach since 10-19</td><td>arm q &minus; default (7), arm dq (7)</td><td>joint encoders, rt/lowstate (live; on the Jetson with <code>--onboard</code>)</td></tr>
+<tr><td>goal &minus; pocket (3), goal &minus; shoulder (3), torso frame</td><td>goal from the laptop plan (staging point, then the camera apple measured <b>once</b> + dashboard offset; READY / basket / home goals), pocket by FK (live)</td></tr>
+<tr><td>goal palm normal (3), goal finger direction (3), palm frame</td><td>plan (AIM heading from the offline reach map) + FK</td></tr>
+<tr><td>flags finger_on, via (2)</td><td>plan</td></tr>
+<tr><td>previous raw action (7)</td><td>the policy's own memory</td></tr>
+<tr><td colspan="2" class="note">No waist output: the waist is held (harvest moves it with scripted quintic turns between legs).</td></tr>
+<tr><td rowspan="2">Arm pose v5 <span class="sim">SIM ONLY</span><br>(37 in / 7 out)</td><td>the 35 above + fruit flag (1) + waist yaw (1)</td><td>would come from the plan + encoder 12 (<code>arm_pose_io.build_obs(n_in=37)</code> exists)</td></tr>
+<tr><td colspan="2" class="note">Needs the aim map (<code>sim2real/aim_map.py</code>) to pick waist yaw + approach. Not wired into any toy nor into the onboard runner.</td></tr>
+<tr><td rowspan="8">Reach (older toys)<br>(40 in / 8 out,<br>"waist" layout)</td><td>arm q &minus; default (7), arm dq (7)</td><td>joint encoders, rt/lowstate (live)</td></tr>
+<tr><td>apple &minus; palm point, pelvis axes (3)</td><td>camera (<b>once</b>) &minus; forward kinematics of the encoders (live)</td></tr>
+<tr><td>palm quaternion, torso frame without waist yaw (4)</td><td>forward kinematics (live)</td></tr>
+<tr><td>previous raw action (7)</td><td>the policy's own memory</td></tr>
+<tr class="hi"><td>palm touch force (1)</td><td><b>virtual</b>: computed from the perceived apple and the FK palm (or 0). The real pads are not used.</td></tr>
+<tr class="hi"><td>clearance ring (8)</td><td><b>constant 1</b> (all free): no sensor provides it on the robot</td></tr>
+<tr><td>waist yaw, waist dq, previous waist action (3)</td><td>encoder 12 + memory</td></tr>
+<tr><td colspan="2" class="note">"single" layouts: no touch input, plus a scripted hand phase; "single_tactile" (41) puts the virtual touch back.</td></tr>
+<tr><td colspan="3" class="note">The grasp below = spindle-v2 (hand only), used on the robot by <code>toy_harvest --grasp_mode policy</code> <span class="real">REAL 10-21</span>: 0 grips in 12 tries (finger forces &le; 0.1 N). The default harvest grasp is the picker's scripted close. Sim-only successors: AppleGraspArmPose-v2/v3 (65 in) <span class="sim">SIM ONLY</span>.</td></tr>
+<tr><td rowspan="5">Grasp<br>(44 in / 14 out)</td><td>hand q &minus; default (7), hand dq (7)</td><td>Dex3 motor encoders</td></tr>
+<tr><td>slip (9), balance (3), level (3)</td><td><b>real pads</b> through the calibration above</td></tr>
+<tr><td>grip command [N] (1), grasp phase (1)</td><td>constant per attempt / timer</td></tr>
+<tr><td>apple in the palm frame (3)</td><td>camera (once) + FK</td></tr>
+<tr class="hi"><td>last hand action (7), gravity in the palm frame (3)</td><td>memory; gravity from FK <b>assuming the pelvis is upright</b> (the IMU is not used)</td></tr>
+</table>
+
+<h3>4.4 Information available but not used (opportunities)</h3>
+<table>
+<tr><th>Data</th><th>Now</th><th>Could give</th></tr>
+<tr><td>Pelvis IMU (quaternion, gyro)</td><td>unused</td><td>the real pelvis tilt for gravity_in_palm and for the apple frame. The robot sways while balancing; the sim assumed a fixed upright pelvis. Cheap to add.</td></tr>
+<tr><td>Real palm pads during the reach</td><td>harvest: logged + "blocked" check (2 fingers &ge; 2 N); not a policy input</td><td>a real "I touched it" signal for the tactile reach (closed-loop contact instead of geometry)</td></tr>
+<tr><td>Camera during the approach</td><td>apple frozen at home (harvest); live only in the follow toy</td><td>re-detect while visible; a wrist camera (configs exist) would see the apple all the way in</td></tr>
+<tr><td>MID-360 lidar</td><td>recorded only</td><td>tree structure above the camera's view, obstacle map, ring sectors</td></tr>
+<tr><td>tau_est (joint torque estimate)</td><td>guard, warn-only</td><td>contact / external force for the reach; the clearance or touch inputs</td></tr>
+<tr><td>BMS state of charge, motor voltages</td><td>unused</td><td>"battery low" warning (weaker, hotter motors near the end of a charge)</td></tr>
+<tr><td>Pad temperatures, "lost" counters, Dex3 error bits</td><td>partly</td><td>health check before trusting the tactile inputs</td></tr>
+</table>
+
+<h2>5. Communication: laptop &harr; robot</h2>
+<p>Two planes on the same cable. <b>Control plane = ssh</b> (sshpass, user unitree): clock sync, start/stop daemon and
+cameras, <code>tail -F</code> of the robot logs. <b>Data plane = DDS</b> (CycloneDDS, domain 0). Unitree topics (<code>rt/...</code>)
+and ROS 2 topics share the same DDS bus: ROS 2 maps <code>/foo</code> to the DDS topic <code>rt/foo</code>, which is why ROS tools can
+see Unitree messages. Laptop processes use <code>fast_dds.py</code>: the robot as a unicast peer with a 1 s announce, so
+discovery takes ~1 s instead of 20-35 s.</p>
+<table>
+<tr><th>Topic</th><th>Type</th><th>Publisher &rarr; Subscriber</th><th>Rate</th><th>Purpose</th></tr>
+<tr><td>rt/lowstate</td><td>LowState_</td><td>robot board &rarr; daemon, laptop</td><td>500 Hz</td><td>joint q/dq/&tau;, IMU, remote buttons</td></tr>
+<tr><td>rt/arm_sdk</td><td>LowCmd_</td><td>daemon child &rarr; robot board</td><td>90 Hz</td><td>the only motor command path for arms/waist</td></tr>
+<tr><td>rt/arm_rl/cmd</td><td>LowCmd_</td><td>toy <b>or</b> rl_onboard (Jetson-local) &rarr; daemon</td><td>50 Hz</td><td>RL joint targets (+waist); one owner at a time</td></tr>
+<tr><td>rt/rl_onboard/ctl <span class="real">REAL 10-21</span></td><td>String JSON</td><td>toy &rarr; rl_runner</td><td>hb + events</td><td>start (goals list, policy), stop, apple, hb, ping</td></tr>
+<tr><td>rt/rl_onboard/state <span class="real">REAL 10-21</span></td><td>String JSON</td><td>rl_runner &rarr; toy</td><td>25 Hz run / 2 Hz idle</td><td>episode state, arm q (for the detach replay), DONE + result, why stopped</td></tr>
+<tr><td>rt/arm_rl/ctl</td><td>String JSON</td><td>toy, dashboard, launcher &rarr; daemon</td><td>hb 20 / 5 Hz + events</td><td>rl_enter, bye, hb, estop, reset, switch, ping</td></tr>
+<tr><td>rt/arm_rl/state</td><td>String JSON</td><td>daemon &rarr; all</td><td>10 Hz RL / 1 Hz</td><td>mode, owner, switch, contact level, why</td></tr>
+<tr><td>rt/arm_ctrl/cmd</td><td>String JSON</td><td>SM &rarr; daemon (v20)</td><td>events</td><td>zero, target, path, enable, set_waist, stop</td></tr>
+<tr><td>rt/arm_ctrl/qref</td><td>LowCmd_</td><td>old toys &rarr; v20</td><td>50 Hz</td><td>external joint refs (blocked for the RL arm in RL mode)</td></tr>
+<tr><td>rt/arm_ctrl/state</td><td>String JSON</td><td>daemon &rarr; all</td><td>10 Hz</td><td>v20 per-arm status (launcher "daemon up")</td></tr>
+<tr><td>rt/dex3/right/cmd, /state</td><td>HandCmd_/HandState_</td><td>laptop &harr; hand [Unitree]</td><td>app rate</td><td>Dex3 fingers + tactile; <b>direct from the laptop</b></td></tr>
+<tr><td>camera topics (throttled)</td><td>CompressedImage</td><td>Jetson &rarr; live_locator</td><td>~10/5 Hz</td><td>colour / depth</td></tr>
+<tr><td>/fruits_detected_raw &rarr; _torso</td><td>String JSON</td><td>live_locator <b>or</b> vision_onboard &rarr; fruits_to_torso &rarr; toy/SM</td><td>~10 Hz / 6 Hz onboard</td><td>detections (+ boxes, used by the harvest)</td></tr>
+<tr><td>/apple_picker/go, select_fruit, reach_closer, target_fruit, estop</td><td>String</td><td>dashboard/launcher &rarr; toy/SM</td><td>events</td><td>operator inputs</td></tr>
+<tr><td>/apple_picker/stage_radius, apple_offset, grip, harvest_ctl</td><td>String</td><td>dashboard &rarr; toy</td><td>events</td><td>harvest settings (saved in <code>dashboard/rl_settings.json</code>), END button</td></tr>
+<tr><td>/apple_picker/status ("trunks", state ring)</td><td>String JSON</td><td>toy &rarr; dashboard</td><td>events</td><td>harvest state, trunk cylinders for the MuJoCo view</td></tr>
+</table>
+<p>Launcher &harr; dashboard use files, not DDS: <code>logs/session_*/toy_state.json</code> and <code>toy_request</code> (RUN TOY).</p>
+
+<h3>Start-up sequence: <code>./g1_launch.sh toy -- single --policy P --speed 0.3 --target detection</code></h3>
+<pre>
+ Operator    g1_launch.py               Jetson (via ssh)                    dual daemon            run_toy
+    │ run       │                            │                                   │                    │
+    │──────────►│ distrobox + conda          │                                   │                    │
+    │           │ sync_robot_clock.sh ──────►│ date -s (RTC battery is dead)     │                    │
+    │           │ ssh_robot_launch_dual.sh ─►│ reused?  else: kill stale writers,│                    │
+    │           │                            │ stop master_service, USB check,   │                    │
+    │           │                            │ start cameras, start daemon ─────►│ build ACADOS,      │
+    │           │◄─ "ROBOT: STARTED dual" ───│                                   │ wait lowstate,     │
+    │           │ ssh tail -F robot logs     │                                   │ single-writer chk, │
+    │           │ start locator, torso, dashboard                                │ spawn pub child    │
+    │           │ DaemonWatch ◄──────── rt/arm_ctrl/state 10 Hz, rt/arm_rl/state ─│                    │
+    │           │ switch ORIGINAL ─────────── rt/arm_rl/ctl ────────────────────►│                    │
+    │           │ spawn ───────────────────────────────────────────────────────────────────────────►│
+    │           │                                                                │◄── rl_enter ───────│
+    │           │                                                                │─── state (ack) ───►│
+    │ GO (ENTER or dashboard) ─────────────────────────────────────────────────────────────────────►│
+    │           │                                                                │◄── cmd 50 Hz ──────│
+    │           │                                                                │◄── hb 20 Hz ───────│
+    │ Ctrl-C ──►│ SIGINT ─────────────────────────────────────────────────────────────────────────►│
+    │           │                                                                │◄── kp→400, bye ────│
+    │           │ switch ORIGINAL, stop laptop procs                             │                    │
+    │           │ stop_apple_picker.sh ── SIGTERM ─────────────────────────────►│ LOWER 2 s, weight  │
+    │           │                                                                │ 1→0 in 2.5 s, exit │
+</pre>
+<p><b>With <code>--onboard</code></b> <span class="real">REAL 10-21</span> (e.g. <code>./g1_launch.sh toy --vision onboard -- harvest
+--onboard ...</code>): the launcher also starts <code>rl_onboard_robot.sh start</code> (and <code>vision_onboard</code>) over ssh;
+the toy checks the runner answers right after connect. For each policy leg:</p>
+<pre>
+ run_toy (laptop)                         dual daemon (Jetson)                rl_runner (Jetson)
+   │ switch RL ──────── rt/arm_rl/ctl ──────►│ RL, sticky                          │
+   │ bye ───────────────────────────────────►│ owner none = idle hold              │
+   │ start {goals, policy} ────────────────── rt/rl_onboard/ctl ─────────────────►│
+   │                                         │◄─────────── rl_enter (take over) ───│
+   │                                         │◄─────────── cmd 50 Hz + hb 10 Hz ───│  obs → MLP → limiter
+   │◄────────────────────────────────── rt/rl_onboard/state 25 Hz (q, progress) ──│
+   │ hb ───────────────────────────────────────────────────────────────────────────►│  laptop silent 0.5 s → stop
+   │◄──────────────────────────────────────────────────── DONE (log saved first) ──│─── bye ──►│ idle hold
+   │ rl_enter (toy owns the arm again for scripted moves: detach, twist, deposit)  │
+</pre>
+
+<h2>6. Concurrency: what is parallel, what is serial</h2>
+<pre>
+ JETSON ─ process 1: arm_mpc_server_dual.py  (Python 3.8: ONE GIL → threads take turns)       process 2 (spawn)
+ ┌────────────────────────────────────────────────────────────────────────────────────┐   ┌──────────────────────┐
+ │ main        v20 _pub_loop 90 Hz: build 29-joint command ──► shared memory (150 f64) ├──►│ pub child 90 Hz       │
+ │ thread      _mpc_loop(left)   ACADOS SQP-RTI ~33 Hz  (ORIGINAL work)                │   │ fresh heartbeat (2 s)?│
+ │ thread      _mpc_loop(right)  ACADOS SQP-RTI ~33 Hz                                 │   │ parent pid alive?     │
+ │ thread      _state_loop 10 Hz: rt/arm_ctrl/state, temps, rx/tx writer check, gc     │   │ → rt/arm_sdk + weight │
+ │ thread      rl_mode: RlMode.loop 100 Hz (10 Hz in ORIGINAL): watchdog, remote,      │   │ SCHED_FIFO 30, core 7 │
+ │             contact guard, FREEZE/RELEASE/LOWER ramps                               │   │ own GIL, own DDS      │
+ │ thread      rl_state: rt/arm_rl/state 10 / 1 Hz                                     │   └──────────────────────┘
+ │ thread      dds_poll: every 2 ms take() newest rt/lowstate + rt/arm_rl/cmd           │
+ │ C threads   CycloneDDS receive; Python listeners only for rare JSON (ctl, arm_ctrl) │   process 3..: cameras
+ │ thread      handoff (only at shutdown)                                              │   (ROS 2 nodes, C++)
+ │ locks: arm.lock per arm, rl.lock, _waist_lock;   gc disabled (manual collect)       │
+ └────────────────────────────────────────────────────────────────────────────────────┘
+ Parent pinned to cores 0-6 (renice -10); child alone on core 7.
+
+ JETSON ─ process 4: rl_runner.py (REAL 10-21, only with --onboard)   own GIL, OPENBLAS/OMP threads = 1
+   main loop 50 Hz: poll newest rt/lowstate (2 ms) → FK → obs → numpy MLP → limiter → rt/arm_rl/cmd
+   + state 25 Hz, daemon hb 10 Hz, laptop/lowstate/daemon/temperature watchdogs
+ JETSON ─ process 5: vision_onboard (REAL 10-21, only with --vision onboard)   TensorRT on the GPU, ROS 2 Foxy
+
+ LAPTOP ─ separate processes (truly parallel on different cores)
+   g1_launch.py  : main loop 2 Hz (pump logs, status line, stdin) + DaemonWatch DDS callbacks
+   live_locator  : ROS 2 executor + GPU inference           fruits_to_torso: ROS 2 callback
+   dashboard     : asyncio web server + DDS (estop/switch run in executor threads), hb 5 Hz
+   run_toy       : MAIN THREAD = serial 50 Hz loop  read → obs → policy → limiter → watch → send
+                   + rl_hb (20 Hz) + rl_keep (50 Hz check) + ROS executor + DDS listeners + voice
+                   with --onboard: the main loop sends goals and watches; the 50 Hz policy runs on the Jetson
+                   harvest: async log copies after each leg; follow: + WaistFollower thread (quintic re-plans)
+   follow_listener: separate process (vosk + arecord), follow toy only
+</pre>
+<p><b>Serial:</b> everything inside one control step (read &rarr; policy &rarr; send) and the phase sequence of the toy / SM.
+<b>Concurrent but not parallel:</b> the Python threads inside the daemon and inside the toy (one GIL; C code such as
+ACADOS, numpy, DDS can release it). <b>Truly parallel:</b> different processes (daemon parent vs publisher child, laptop
+processes, the Unitree firmware). <b>Asynchronous coupling:</b> nothing is clock-synchronised: 50 Hz policy, 2 ms poll,
+90 Hz parent loop, 90 Hz child loop, 500 Hz lowstate all run on their own timers and hand data over as "latest value"
+(zero-order hold). This is simple and robust, but adds jitter (section 9). With <code>--onboard</code> the policy step no
+longer crosses the cable: lowstate &rarr; runner &rarr; daemon all stay on the Jetson (measured 50.1 Hz, 0 late steps); the
+50 &rarr; 90 &rarr; 90 Hz hand-over inside the Jetson is unchanged.</p>
+<pre>
+ time (ms)  0        20        40        60        80       100
+ policy     |P1-------|P2-------|P3-------|P4-------|P5-------|        50 Hz, sent over the cable
+ parent     |  .  .  .  .  .  .  .  .  .  |  ticks every 11.1 ms: each Pn is copied 1 OR 2 times
+ child      | .  .  .  .  .  .  .  .  .  .|  independent 11.1 ms timer: +0..11 ms extra delay
+ lowstate   ||||||||||||||||||||||||||||||||  every 2 ms
+</pre>
+
+<h2>7. State machines</h2>
+<h3>7.1 Dual daemon modes (g1_dual/rl_mode.py) &mdash; who owns the RL arm</h3>
+<pre>
+                         daemon start (always)
+                                 │
+                                 ▼
+     ┌──────────────────────► ORIGINAL  (v20 owns both arms; RL stream ignored; NO software E-STOP)
+     │ heartbeat lost 0.5 s      │ ▲
+     │ (switch off) / bye        │ │ switch ORIGINAL (1 s stiffness hand-over to v20's hold)
+     │                rl_enter / │ │ or no laptop heartbeat 120 s while switch=RL
+     │                switch RL  ▼ │
+     │                ┌──────────────────────┐
+     └────────────────┤ RL  owner = toy      │  toy ends / hb lost, switch=RL
+                      │     owner = none ◄───┼──── (idle hold: last target, same gains)
+                      └──────────┬───────────┘
+     E-STOP: dashboard STOP, remote L1+R1, v20 "stop"; contact "stuck"; v20 jump-freeze;
+             rt/lowstate blind > 1 s
+                                 ▼
+                              FREEZE   hold where the arm IS, at the policy's gains, STOP_HOLD_S = 1 s
+                                 │     (2nd STOP: skip to the settle at once)
+                                 ▼
+                              RELEASE  kp → 20, kd → 12 over 4 s: compliant, pushable, stays there
+                                 │
+                 RESET (dashboard, from ANY mode; also shutdown)
+                                 ▼
+                              LOWER    kp 0, kd 4 for 2 s (arm sinks), then 0.5 s stiffness ramp
+                                 │
+                                 └──► ORIGINAL (or RL idle hold if switch = RL)
+</pre>
+<h3>7.2 v20 per-arm logic (onboard arm_mpc_server.py, untouched)</h3>
+<pre>
+  DISABLED/HOLD (kp 400, kd 12 at q_hold) ── enable (needs q0 + target) ──► ENABLE RAMP 2 s ──► DRIVE
+        ▲                                                                                         │
+        │  disable · "stop" · qref stale > 0.25 s (hold_latch)                                    │ exec_mode:
+        └─────────────────────────────────────────────────────────────────────────────────────────┤  mpc | path |
+        ▲                                                                                         │  qref | traj
+        └──── FROZEN (hold q_cmd_last) ◄── |q_ref − q_meas| > 1.2 rad ◄───────────────────────────┘
+  WHOLE STREAM: rt/lowstate older than 0.2 s → enable flag = 0 → child stops writing → firmware gives
+  the arms back to its own controller (abrupt). Temperature > 105 °C → that arm rests (hold).
+</pre>
+<h3>7.3 Publisher child</h3>
+<pre>
+  START ─► WAIT_PARENT (no writes, up to 300 s) ── first fresh heartbeat ──► ARMED
+  ARMED: fresh (≤ 2 s) and flag = 1 → PUBLISH  |  stale or flag = 0 → IDLE (no writes)  |  parent pid gone → EXIT
+</pre>
+<h3>7.4 Toy run (run_toy.py + toy_reach.py) &mdash; serial phases</h3>
+<pre>
+ CONNECT ─► clear old freeze ─► HOME (scripted joint path, body-clearance checked) ─► PLAN target (click /
+ detection, torso frame, envelope check) ─► START pose ─► wait GO ─► rl_enter ─► POLICY (50 Hz)
+     POLICY ── REACHED ──► HOLD (hold_s) ──► [GRASP: hand policy, tactile] ──► RETURN home ──┐
+        │ E-STOP seen in rt/arm_rl/state · LightWatch STOP · TIME LIMIT · Ctrl-C              │
+        ▼                                                                                     ▼
+     finish: hand-over kp 100 → 400 over 1 s (target shifted by gravity so the arm stays put) → bye
+             (Ctrl-C: LOWER + "hasta la vista") → log → launcher: ENTER / RUN TOY = again, q = quit
+</pre>
+<h3>7.4b Harvest toy (toy_harvest.py) <span class="real">REAL 10-21</span> &mdash; one GO, autonomous</h3>
+<pre>
+ HOME (arm tucked [0.3,-0.6,0.8,1.0,0,0,0]) ─► left arm out (off the left leg) ─► wait GO
+   ┌─► SCAN: waist quintic -45..+15 deg, red_apple only, lowest first, edge filter; centre it left-right; lock
+   │   AIM: waist yaw + palm heading from the OFFLINE reach map (no IK); trunk side → heading +-30..60 deg
+   │   APPROACH: HOME→READY (scripted) → POLICY leg staging 0.22 m → apple    [onboard runner or laptop]
+   │      hand fully open, thumb / fingers re-seated before the leg;  blocked (2 pads ≥ 2 N or lag) → back off
+   │   PREGRASP cup at the apple 1.0 s ─► GRASP: picker close (default) | learned grasp (--grasp_mode policy)
+   │   TWIST 45 deg (25 if no room) about the palm normal, and back       (scripted, small Jacobian steps)
+   │   DETACH: the approach's recorded arm path replayed backwards 8 cm; snap seen → target = measured
+   │   RETURN: POLICY leg → staging → READY  ─► HELD? camera box on the pocket, else finger travel
+   │      held → DEPOSIT: waist -15..0, policy to the basket, palm down, open, back, HOME
+   │      empty → open, next apple (2 tries per apple)
+   └── next apple ── until: both scan limits reached · END (dashboard) · E-STOP / safety stop · Ctrl-C
+ every end: the hand opens (1 s), stiffness handed to v20's hold, voice line
+</pre>
+<h3>7.4c Onboard runner (rl_runner.py) <span class="real">REAL 10-21</span></h3>
+<pre>
+ IDLE (sends nothing to the daemon) ── start{goals} ──► ACQUIRE (rl_enter, ≤ 1.5 s) ──► RUN 50 Hz
+ RUN: goal reached (pos / angle / hold time) → next goal ... last goal → DONE (log saved, then bye) → IDLE
+ RUN ─ laptop silent 0.5 s · lowstate > 0.10 s · daemon not RL / not our owner (state > 0.6 s old)
+       · joint speed (2.5 rad/s on a return after a grasp) · motor > 95 °C · stop ─► STOPPED → bye → IDLE
+       (the daemon then holds the arm: idle hold, same gains)
+</pre>
+<h3>7.4d Follow toy (toy_follow.py) <span class="real">REAL 10-21</span></h3>
+<pre>
+ REACH: follow the apple held by a person (standoff 6 cm, pause inside 4 cm); waist thread keeps it in view
+   ── "grasp" (voice / terminal) ──► GRASP: goal locked 4 cm, close at ≤ 3 cm still 0.3 s ─► HOLD
+   ── "reach" ──► open the hand ─► REACH            ── "end" / END / stop ──► finish
+</pre>
+<h3>7.5 Original picker (apple_picker_sm.py)</h3>
+<pre>
+ INIT → ACQUIRE (fruit label + detection) → PREGRASP → DESCEND → CLOSE → LIFT → DROP (basket) → COOLDOWN ─┐
+          ▲                                                                                              │
+          └──────────────────────────────────────────────────────────────────────────────────────────────┘
+ side states: MANUAL (dashboard jog, only from idle) · HALTED (hand motor latched: reboot) · DONE (station)
+</pre>
+<h3>7.6 Launcher (g1_launch.py)</h3>
+<pre>
+ check env → [loopback: fake motors + daemon on lo] or start_robot (ssh, 60 s) → start laptop procs
+ → wait daemon (150 s) → switch ORIGINAL → run_original | run_toy (loop) ─ Ctrl-C/SIGTERM/SIGHUP ─►
+ shutdown: SIGINT toy (15 s) → switch ORIGINAL → SIGINT → SIGTERM → SIGKILL laptop procs → stop robot
+</pre>
+
+<h2>8. Safety stops (defence in depth)</h2>
+<table>
+<tr><th>#</th><th>Trigger</th><th>Detected in</th><th>Reaction</th><th>Mode</th></tr>
+<tr><td>1</td><td>Remote L1+R1 (debounce 20 ms)</td><td>daemon, from rt/lowstate bytes</td><td>FREEZE &rarr; RELEASE</td><td>RL only</td></tr>
+<tr><td>2</td><td>Dashboard STOP (re-sent with id)</td><td>daemon via rt/arm_rl/ctl</td><td>FREEZE; 2nd press: settle now</td><td>RL only</td></tr>
+<tr><td>3</td><td>Toy heartbeat silent 0.5 s</td><td>daemon tick</td><td>ORIGINAL (v20 stiff hold) / RL idle hold</td><td>RL</td></tr>
+<tr><td>4</td><td>No target for 0.25 s</td><td>v20 pub loop</td><td>hold_latch kp 400</td><td>qref/RL</td></tr>
+<tr><td>5</td><td>|q* &minus; q| &gt; 1.2 rad</td><td>v20 pub loop</td><td>FROZEN; dual &rarr; FREEZE</td><td>all</td></tr>
+<tr><td>6</td><td>Joint &gt;0.15 rad behind, &lt;0.05 rad/s, 0.5 s ("stuck")</td><td>contact_guard 100 Hz</td><td>FREEZE</td><td>RL</td></tr>
+<tr><td>7</td><td>|&tau;_est &minus; gravity| &gt; 0.30 rated, 0.15 s</td><td>contact_guard</td><td><b>WARN only</b> (not calibrated)</td><td>RL</td></tr>
+<tr><td>8</td><td>lowstate late/frozen &gt; 1 s</td><td>rl_mode</td><td>FREEZE</td><td>RL</td></tr>
+<tr><td>9</td><td>lowstate older than 0.2 s</td><td>v20 pub loop</td><td>stream stops &rarr; firmware takes arms</td><td>all</td></tr>
+<tr><td>10</td><td>parent heartbeat &gt; 2 s / parent dead</td><td>pub child</td><td>stream stops &rarr; firmware takes arms</td><td>all</td></tr>
+<tr><td>11</td><td>Every command</td><td>rl_mode / v20</td><td>joint-limit clamp, waist &plusmn;0.80 rad, kp/kd clipped to v20 max</td><td>all</td></tr>
+<tr><td>12</td><td>Laptop watch: lowstate age, left RL, joint speed, temperature; lag gate</td><td>toy (LightWatch)</td><td>stop sending &rarr; #3/#4 on robot</td><td>toy</td></tr>
+<tr><td>13</td><td>Second rt/arm_sdk writer</td><td>v20 start check + rx/tx ratio</td><td>abort / warn; launch script kills stale writers</td><td>all</td></tr>
+<tr><td>14</td><td>Shutdown (SIGTERM)</td><td>DualServer.handoff</td><td>LOWER 2 s, then weight 1&rarr;0 over 2.5 s (no snap)</td><td>all</td></tr>
+<tr><td>15</td><td>Overcurrent / overheat [Unitree]</td><td>drivers / board</td><td>firmware protection (not visible here)</td><td>all</td></tr>
+<tr><td>16</td><td>Runner: laptop silent 0.5 s, lowstate &gt; 0.10 s, daemon not RL / not its owner, joint speed, motor &gt; 95 &deg;C, stop <span class="real">REAL 10-21</span></td><td>rl_runner (Jetson)</td><td>stop sending, bye &rarr; daemon idle hold (then #3/#4 still apply)</td><td>--onboard</td></tr>
+<tr><td>17</td><td>Harvest: scripted-move acceleration &gt; 20 rad/s&sup2; for 3 ticks; joint speed (stem snap allowed in the detach up to 3 rad/s); motor &gt; 95 &deg;C; END <span class="real">REAL 10-21</span></td><td>toy_harvest (laptop)</td><td>stop, open the hand 1 s, hand stiffness to v20's hold</td><td>toy</td></tr>
+</table>
+<p>Design principle: <b>the stop lives on the robot</b>. A laptop that crashes or loses the cable cannot send a stop, so the
+robot must stop on <i>silence</i> (#3, #4) and on its own measurements (#5-#9). The laptop-side checks (#12) are extra.</p>
+
+<h2>9. Findings: likely problems and optimisation opportunities</h2>
+<p class="note">Findings 1&ndash;15 are from 2026-10-17, ranked by risk; the <b>Status 2026-12-12</b> column says what the 10-21 robot
+sessions and later code show. Findings 16&ndash;22 are new. "Verify" = not checked on the robot itself.</p>
+<table>
+<tr><th>#</th><th>Finding</th><th>Why it matters</th><th>Suggestion</th><th>Status 2026-12-12</th></tr>
+<tr class="hi"><td>1</td><td><b>ORIGINAL mode has no robot-side watchdog or E-STOP.</b> The deployed v20 ignores <code>rt/arm_ctrl/heartbeat</code> and <code>estop</code> (that was v22, never deployed). The SM's estop_link heartbeat goes nowhere; dashboard STOP in ORIGINAL is logged "ignored".</td><td>If the laptop dies mid-move in the picker, MPC keeps driving to the last target. Only the Unitree remote's own damping / power is left.</td><td>Add an ORIGINAL watchdog in the dual layer (hold the arm when the SM heartbeat goes silent while enabled), and honour STOP in ORIGINAL (call v20's own "stop").</td><td><b>Open.</b> v20 still runs (md5 95a864ae); v22-estop never deployed.</td></tr>
+<tr class="hi"><td>2</td><td><b>Lowstate stale &gt; 0.2 s cuts the stream</b> (v20 pub loop sets flag 0, the child stops). The firmware then grabs the arms at once &mdash; the same snap the shutdown hand-off fixed.</td><td>Any GIL stall or cable glitch over 200 ms gives a sudden arm motion. dds_poll makes it rarer, not impossible.</td><td>In the dual layer, on stale lowstate keep publishing a hold, or use the weight ramp (pub_weight) instead of a hard cut.</td><td><b>Open.</b> Toy "lowstate stale" stops 4&times; on 10-21 (see #18).</td></tr>
+<tr><td>3</td><td><b>Rate chain 50 &rarr; 90 &rarr; 90 Hz, unsynchronised.</b> Each policy target is held 1 or 2 parent ticks (11 or 22 ms) and the child adds 0-11 ms. Docstrings say 250 Hz, but <code>PUB_RATE_HZ</code> defaults to 90 and nothing sets it (verify on the robot).</td><td>Jitter and extra latency that Isaac never saw (sim applies each action for exactly 20 ms). A possible part of "same policy, different result".</td><td>Use an integer multiple of 50 Hz (100 or 200 Hz) for both loops; fix the docstrings.</td><td><b>Open.</b> <code>PUB_RATE_HZ</code> default 90 confirmed in code.</td></tr>
+<tr><td>4</td><td><b>One Python GIL for everything on the Jetson</b>: 2 MPC threads, the 90 Hz loop, the 100 Hz RL tick, a 500 Hz poll loop, state thread, listeners.</td><td>This was the root cause of the late lowstate / "stuck" stops (2026-10-16). The 2 ms poll is itself a constant GIL user.</td><td>Poll with a DDS WaitSet (blocks in C) or 4-5 ms; pause the RL-side arm's MPC solver in RL mode; long term: C++ writer or policy onboard.</td><td><span class="real">REAL 10-21</span> <b>Mitigated:</b> dds_poll deployed (dual-3); the onboard policy runs in its own process.</td></tr>
+<tr><td>5</td><td><b>The 50 Hz control loop crosses the cable twice</b> (lowstate &rarr; laptop &rarr; policy &rarr; command &rarr; Jetson).</td><td>Network + laptop scheduling in the loop; the lag gate and keep-alive are workarounds.</td><td>The README's plan: run the policy (small MLP, numpy) in the daemon via <code>RlMode.submit()</code>; laptop sends only the apple and GO.</td><td><span class="real">REAL 10-21</span> <b>Done for the reach</b> with <code>--onboard</code>. The hand and the follow toy still run from the laptop.</td></tr>
+<tr><td>6</td><td><b>Parent&rarr;child heartbeat uses wall time</b> (<code>time.time()</code>), and <code>sync_robot_clock.sh</code> runs <code>date -s</code> on every launch, also when the daemon is reused.</td><td>A backward clock step makes a hung parent look "fresh" to the child for as long as the step; a forward step drops a publish.</td><td>Use <code>time.monotonic()</code> (system-wide clock, valid across processes); skip the clock sync when the daemon is reused.</td><td><b>Open, and it showed up:</b> on 10-21 the robot clock was 1.45 s behind (the sync sets whole seconds, accepts &lt; 5 s), so the harvest dropped every apple as stale. Worked around in the toy (stamp lag); the clock itself is not fixed.</td></tr>
+<tr><td>7</td><td><b>Contact torque guard is warn-only</b>; collision protection relies on "stuck" (0.15 rad for 0.5 s).</td><td>At kp 100 a blocked arm presses ~15 N&middot;m for half a second before the stop.</td><td>Calibrate the residual on the robot (logs exist), then enable <code>--contact-torque-stop</code>.</td><td><b>Open.</b> 49 "WARN external torque" lines in the last session.</td></tr>
+<tr><td>8</td><td><b>Dex3 hand is commanded straight from the laptop</b> (rt/dex3/right/cmd), with no robot-side watchdog.</td><td>If the laptop dies while gripping, the hand does whatever its firmware does on silence (unknown).</td><td>Check the Dex3 timeout behaviour; consider a hand hold/open in the daemon (v22 had it).</td><td><b>Open.</b> The harvest now opens the hand at every end, but from the laptop.</td></tr>
+<tr><td>9</td><td><b>Gravity feed-forward differs between modes</b>: env.sh sets <code>ARM_MPC_GRAVITY_FF=1.0</code> for MPC, the qref/RL path forces &tau;_ff = 0.</td><td>Correct for RL (matches training) but makes ORIGINAL vs RL hold poses differ by the sag g/kp; confusing in comparisons.</td><td>Keep, but document it; comment in env.sh says 0.15 while the value is 1.0.</td><td>Open (documentation).</td></tr>
+<tr><td>10</td><td><b>Doc/config drift</b>: <code>RELEASE_AFTER_S</code> is unused (code goes FREEZE&rarr;RELEASE after 1 s, README says "STOP again or 5 s"); child "stale &gt; 0.5 s" in its docstring vs 2.0 s in code; "250 Hz" in several places.</td><td>Wrong mental model while debugging.</td><td>Clean up the comments and the README table.</td><td>Open (not re-checked).</td></tr>
+<tr><td>11</td><td><b>Sticky RL + 120 s lost-laptop watchdog</b>: the arm stays at kp 100 with no supervisor for up to 2 min.</td><td>Not dangerous at rest, but nobody watches contact during that time (the guard only runs with an owner).</td><td>Shorter timeout (e.g. 15-30 s), or keep the stuck guard on in idle hold.</td><td><b>Open</b>, and it matters more now: between onboard legs the arm sits in idle hold.</td></tr>
+<tr><td>12</td><td><b>Open network</b>: password "123" in scripts, host-key checks off, DDS without authentication.</td><td>Anything on 192.168.123.0/24 can write rt/arm_rl/cmd or rt/arm_sdk.</td><td>Fine on an isolated cable; never bridge it to Wi-Fi. SSH keys instead of sshpass.</td><td>Open.</td></tr>
+<tr><td>13</td><td><b>Deployment state unknown</b>: dds_poll, pub_weight, the switch were built 2026-10-16; my notes say "not deployed yet".</td><td>Debugging the wrong version.</td><td>On the robot: md5 of <code>~/g1_arm_onboard/dual/*.py</code> vs local; check the log lines "dds_poll: polled" and "[pub-proc] arm_sdk weight follows".</td><td><span class="real">REAL 10-21</span> <b>Closed:</b> logs show dual-3, dds_poll and pub_weight.</td></tr>
+<tr class="hi"><td>14</td><td><b>Things that can be lost</b>: <code>~/g1_fruits_picker</code> (daemon layer, launcher, <code>camera_extrinsics.yaml</code>) is not a git repository, and <code>tactile_calib.json</code> sits in the git-ignored <code>logs/</code>.</td><td>A disk failure loses the robot-side code and both calibrations.</td><td>Put g1_fruits_picker under git (private remote); force-add the calibration files.</td><td><b>Partly fixed.</b> <code>g1_fruits_picker</code> is now a git clone (last commit 10-19), but dual-3, the launcher and the dashboard (the tested versions) are <b>uncommitted</b>, and the tree shows 404 tracked files deleted. <code>tactile_calib.json</code> is still untracked.</td></tr>
+<tr><td>15</td><td><b>Vision is open-loop during the reach</b> (section 4.1), and the virtual touch / constant ring are not sensors.</td><td>Calibration and depth errors become the reach error; there is no real contact feedback in the reach.</td><td>Re-detection or a wrist camera; real palm pads; IMU for gravity (4.4).</td><td><b>Open</b> for the harvest; the follow toy re-detects every tick.</td></tr>
+<tr class="hi"><td>16</td><td><b>The learned grasp failed on the robot</b> <span class="real">REAL 10-21</span>: spindle-v2 (<code>--grasp_mode policy</code>) 0 grips in 12 tries; finger forces &le; 0.1 N, index_1 / middle_1 stop at 0.8&ndash;1.1 rad.</td><td>The sim grasps (also v2/v3) assume a hand that closes like the simulated one.</td><td>Keep the picker close on the robot; compare commanded vs reached finger angles and gains (sim kp 1.0 vs Dex3 picker gains) before trying a learned grasp again.</td><td>New.</td></tr>
+<tr class="hi"><td>17</td><td><b>Motor temperature stops</b> <span class="real">REAL 10-21</span>: two follow-toy runs stopped at 96 &deg;C after 2&ndash;3 min of holding the arm out.</td><td>Long sessions with the arm held forward at kp 100 heat the shoulder/elbow; v20 rests an arm at 105 &deg;C.</td><td>Show motor temperatures on the dashboard; rest the arm (tucked HOME) between apples; cool-down pauses.</td><td>New.</td></tr>
+<tr><td>18</td><td><b>Unexplained stops on 10-21</b>: "move home: lowstate stale" (08:34, 08:42, 14:47, 17:07) and "the arm did NOT reach home (daemon mode 'qref'): not following the stream" (17:08).</td><td>Lost runs; the "qref" case means the daemon was not in RL mode when the toy streamed.</td><td>Pull the daemon telemetry for those times (it is truncated at each daemon start) and analyse before the next session.</td><td>New, not analysed.</td></tr>
+<tr><td>19</td><td><b>Dex3 thumb_0 ignores commands</b>: it parks at 17&ndash;43&deg; whatever is commanded (kp 0.5&ndash;3). Harvest results follow its angle: 43&deg; 6/6, 17&ndash;19&deg; 0/10.</td><td>Grasp success depends on a joint the software cannot set.</td><td>Check that hand joint (mechanics / firmware); until then set it by hand to ~43&deg; before a session.</td><td>New.</td></tr>
+<tr><td>20</td><td><b>DDS discovery still fails sometimes</b>: "the arm daemon did not hear this toy in 15 s" (10-21 14:13; 10-19 similar).</td><td>A run is lost; restarting the toy usually fixes it.</td><td>Log participant discovery times; consider static peers for every process.</td><td>New.</td></tr>
+<tr><td>21</td><td><b>No camera recordings with <code>--vision onboard</code></b> (the recorder lives in the laptop's live_locator).</td><td>The 10-21 afternoon runs have no frames for later analysis or training.</td><td>Record on the Jetson (throttled JPEG to disk) or keep a light laptop subscriber only for recording.</td><td>New.</td></tr>
+<tr class="hi"><td>22</td><td><b>The sim-improved chain is not on the robot</b> <span class="sim">SIM ONLY</span>: v5 reach + aim map + grasp v2/v3 raised the sim harvest from 28% to 62&ndash;78%, but the runner still builds 35 inputs, no v5 export exists for it, and toy_harvest does not call the aim map.</td><td>The robot still runs the 10-19 v1 policy; the sim numbers say nothing about the robot yet (see #16).</td><td>Wire v5 + aim map into toy_harvest and the runner (37 inputs), export the npz, validate the I/O against Isaac, then loopback, then a robot session (picker close first).</td><td>New.</td></tr>
+</table>
+
+<h3>Where to look when something goes wrong</h3>
+<pre>
+ laptop  logs/session_&lt;time&gt;_&lt;profile&gt;/   one log per process (+ robot_daemon.log = tail of the robot logs)
+         &lt;toy run dir&gt;/toy_full.log, brief log   policy rows: obs, raw, q_cmd, q, age, compute time
+ robot   /tmp/arm_daemon.log   v20 + dual prints        /tmp/arm_dual.log   mode changes, 5 s RL summaries
+         /tmp/arm_telemetry.csv(.cmd/.events)  truncated at every daemon start: PULL BEFORE RESTARTING
+ robot   /tmp/rl_onboard.log, /tmp/rl_onboard/  (onboard runner; copied to the toy run dir as onboard_*.npz / .log)
+ laptop  ~/dex3_rl_manipulation/logs/sim2real/toy_reach_single/&lt;time&gt;_robot/   brief.log, toy_full.log, meta.json
+ key RL summary line:  "RL 5s: N cmd (50 Hz), gap max .. ms, clamped .., torque peak .., lowstate age max .. ms"
+</pre>
+</body></html>

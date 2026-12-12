@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../g1_logs"
+		},
+		{
+			"path": "../g1_fruits_picker"
+		}
+	],
+	"settings": {}
+}
