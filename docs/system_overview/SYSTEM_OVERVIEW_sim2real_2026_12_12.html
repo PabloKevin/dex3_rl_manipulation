@@ -75,6 +75,13 @@ checks the runner right after connect; one Ctrl-C ends toy and launcher.</td><td
 + a "fruit" flag + waist yaw; fruit keep-out (hand/forearm must not sweep the fruit), hold reward, robot shoulder-roll limit,
 tracked goals. One fruit goal, no staging point.</td><td>Isaac harvest bench (32 trees, scripted grasp): v1 28% &rarr; <b>v5 + aim map +
 tracking 62%</b>.</td></tr>
+<tr><td>Reach policy v6</td><td><b>AppleArmPose-v6</b> (12-14; run <code>apple_arm_pose_v6/2026-12-14_07-57-31_v6</code>, warm
+start from v5): 34 in = v5 without waist yaw, fruit and via flags; every goal a stop goal with the fruit keep-out; training-only
+rewards for keeping &ge;50% of the apple visible to the head camera (off within 4 cm of the goal) and for not pushing 0&ndash;4
+virtual neighbour apples. Aim map rebuilt (<code>aim_map_v6</code>). Report: <code>docs/reach_v6/</code>.</td><td>reach eval vs v5
+(same goals): reached 47% vs 42%, neighbour hits 0.15 vs 0.41, swept 0.25 vs 0.30, visible 0.94 vs 0.92. <b>Harvest bench
+(80 trees) 49/80 = v5's 49/80</b>: 25/31 failures are in grasp/detach/carry; low apples stay hidden behind the arm from the
+head camera with either policy.</td></tr>
 <tr><td>Aim map ("waist policy")</td><td><code>envs/mdp/aim.py</code>, <code>scripts/build_aim_map.py</code> &rarr;
 <code>aim_map_v5</code>: Q(apple vs shoulder, palm heading, tilt, waist yaw) fitted on 82k rollouts of the frozen v5;
 chooses waist yaw + approach direction, and "skip" when Q &asymp; 0 (out of reach).</td><td>sim; numpy port
@@ -282,6 +289,8 @@ constant offset. The original picker does re-detect during the approach (redetec
 <tr><td colspan="2" class="note">No waist output: the waist is held (harvest moves it with scripted quintic turns between legs).</td></tr>
 <tr><td rowspan="2">Arm pose v5 <span class="sim">SIM ONLY</span><br>(37 in / 7 out)</td><td>the 35 above + fruit flag (1) + waist yaw (1)</td><td>would come from the plan + encoder 12 (<code>arm_pose_io.build_obs(n_in=37)</code> exists)</td></tr>
 <tr><td colspan="2" class="note">Needs the aim map (<code>sim2real/aim_map.py</code>) to pick waist yaw + approach. Not wired into any toy nor into the onboard runner.</td></tr>
+<tr><td rowspan="2">Arm pose v6 <span class="sim">SIM ONLY</span><br>(34 in / 7 out)</td><td>v1's 35 without the via flag: arm q &minus; default (7), arm dq (7), goal &minus; pocket (3), goal &minus; shoulder (3), palm normal (3), finger direction (3), finger_on (1), previous action (7). No waist yaw, no fruit flag.</td><td>same sources as v1 (encoders, plan, FK); no new sensor. No sim2real layout exists for 34 inputs yet.</td></tr>
+<tr><td colspan="2" class="note">Camera visibility and neighbour apples are reward terms only (training), not inputs. Needs <code>aim_map_v6</code>.</td></tr>
 <tr><td rowspan="8">Reach (older toys)<br>(40 in / 8 out,<br>"waist" layout)</td><td>arm q &minus; default (7), arm dq (7)</td><td>joint encoders, rt/lowstate (live)</td></tr>
 <tr><td>apple &minus; palm point, pelvis axes (3)</td><td>camera (<b>once</b>) &minus; forward kinematics of the encoders (live)</td></tr>
 <tr><td>palm quaternion, torso frame without waist yaw (4)</td><td>forward kinematics (live)</td></tr>
@@ -290,12 +299,19 @@ constant offset. The original picker does re-detect during the approach (redetec
 <tr class="hi"><td>clearance ring (8)</td><td><b>constant 1</b> (all free): no sensor provides it on the robot</td></tr>
 <tr><td>waist yaw, waist dq, previous waist action (3)</td><td>encoder 12 + memory</td></tr>
 <tr><td colspan="2" class="note">"single" layouts: no touch input, plus a scripted hand phase; "single_tactile" (41) puts the virtual touch back.</td></tr>
-<tr><td colspan="3" class="note">The grasp below = spindle-v2 (hand only), used on the robot by <code>toy_harvest --grasp_mode policy</code> <span class="real">REAL 10-21</span>: 0 grips in 12 tries (finger forces &le; 0.1 N). The default harvest grasp is the picker's scripted close. Sim-only successors: AppleGraspArmPose-v2/v3 (65 in) <span class="sim">SIM ONLY</span>.</td></tr>
+<tr><td colspan="3" class="note">The grasp below = spindle-v2 (hand only), used on the robot by <code>toy_harvest --grasp_mode policy</code> <span class="real">REAL 10-21</span>: 0 grips in 12 tries (finger forces &le; 0.1 N). The default harvest grasp is the picker's scripted close. Sim-only successors: AppleGraspArmPose-v2/v3 (65 in, rows below) <span class="sim">SIM ONLY</span>.</td></tr>
 <tr><td rowspan="5">Grasp<br>(44 in / 14 out)</td><td>hand q &minus; default (7), hand dq (7)</td><td>Dex3 motor encoders</td></tr>
 <tr><td>slip (9), balance (3), level (3)</td><td><b>real pads</b> through the calibration above</td></tr>
 <tr><td>grip command [N] (1), grasp phase (1)</td><td>constant per attempt / timer</td></tr>
 <tr><td>apple in the palm frame (3)</td><td>camera (once) + FK</td></tr>
 <tr class="hi"><td>last hand action (7), gravity in the palm frame (3)</td><td>memory; gravity from FK <b>assuming the pelvis is upright</b> (the IMU is not used)</td></tr>
+<tr><td rowspan="7">Grasp v2 / v3 <span class="sim">SIM ONLY</span><br>(AppleGraspArmPose,<br>65 in / 14 out)<br>latest grasp,<br>behind v5 + aim map</td><td colspan="2" class="note">Inputs 1&ndash;44 = the robot grasp's 44 above, same order (hand q, hand dq, slip, balance, level, grip command, phase, apple in palm frame, last hand action, gravity); inputs 45&ndash;65 appended. Where it comes from in sim, and what the robot would need:</td></tr>
+<tr class="hi"><td>apple &minus; pocket, palm frame (3) <i>changed</i></td><td>sim: the <b>tracked</b> camera apple (~10 Hz detections, 0.08&ndash;0.30 s old, noise, missed / occluded frames), and <b>zero once the stem lets go</b> (the hand hides the fruit). Robot: needs live detections during the grasp (today: measured once).</td></tr>
+<tr><td>tactile taxels (7): thumb / middle / index prox + dist, palm; log(1 + F / 1 N)</td><td>sim: pad-face contact forces with a realism model (dead band, gain 0.6&ndash;1.6&times;, dead taxels, noise). Robot: the calibrated pads (<code>tactile_io</code>), the 3 palm sensors pooled into one place.</td></tr>
+<tr><td>tactile memory (7): decaying peak of each taxel, &tau; = 1 s</td><td>computed from the taxels (memory)</td></tr>
+<tr><td>last arm action (7)</td><td>the policy's own memory. In v2/v3 the arm action scale is <b>0</b> (fingers only, the arm holds the reach's end pose), so these are outputs that move nothing.</td></tr>
+<tr><td colspan="2" class="note">Outputs 14 = 7 hand targets + 7 arm (unused). v3 changes the episode, not the inputs: the fingers freeze at the bench's grip rule, the arm walks the recorded reach path back (the real detach). Sim bench (80 trees, v5 + aim map): v2 model_300 with frozen fingers 52/80, v3 model_300 52/80, scripted close 49/80 on the same trees: no clear gain.</td></tr>
+<tr class="hi"><td colspan="2"><b>Not on the robot:</b> the toys only build the 44-input layout (<code>toy_grasp.py</code>, <code>toy_harvest --grasp_mode policy</code>); no 65-input builder, export or I/O validation exists yet.</td></tr>
 </table>
 
 <h3>4.4 Information available but not used (opportunities)</h3>

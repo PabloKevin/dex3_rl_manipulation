@@ -838,3 +838,24 @@ for _id, _env in (("AppleGraspArmPose-v3", AppleGraspArmPoseV3EnvCfg),
         kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": AppleGraspArmPoseV3PPORunnerCfg},
         disable_env_checker=True,
     )
+
+
+# v6: camera-aware goals (visibility + virtual neighbours), 34 inputs (no waist, fruit or via flag), warm start
+# from v5 (apple_arm_pose_v6_env_cfg.py). Play-v6-v5obs: the v6 goal stream with v5's 37 inputs (evaluation only)
+
+from .apple_arm_pose_v6_env_cfg import (
+    AppleArmPoseV6EnvCfg,
+    AppleArmPoseV6EnvCfg_PLAY,
+    AppleArmPoseV6V5ObsEnvCfg_PLAY,
+)
+from .agents.rsl_rl_ppo_cfg import AppleArmPoseV6PPORunnerCfg
+
+for _id, _env in (("AppleArmPose-v6", AppleArmPoseV6EnvCfg),
+                  ("AppleArmPose-Play-v6", AppleArmPoseV6EnvCfg_PLAY),
+                  ("AppleArmPose-Play-v6-v5obs", AppleArmPoseV6V5ObsEnvCfg_PLAY)):
+    gym.register(
+        id=_id,
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": AppleArmPoseV6PPORunnerCfg},
+        disable_env_checker=True,
+    )

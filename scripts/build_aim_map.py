@@ -132,8 +132,13 @@ N_IN = next(q_ for q_ in pol.parameters() if q_.dim() == 2).shape[1]
 
 
 def pol_in(o):
-    # the v5 layout is v1's 35 with a third flag (col 28) and the waist yaw (col 36) added
-    return o if N_IN == 37 else torch.cat([o[:, :28], o[:, 29:36]], dim=-1)
+    # the v5 layout is v1's 35 with a third flag (col 28) and the waist yaw (col 36) added;
+    # v6 (34) = v5 without the via flag (27), the fruit flag (28) and the waist yaw (36)
+    if N_IN == 37:
+        return o
+    if N_IN == 34:
+        return torch.cat([o[:, :27], o[:, 29:36]], dim=-1)
+    return torch.cat([o[:, :28], o[:, 29:36]], dim=-1)
 
 
 if args.harvest_like:

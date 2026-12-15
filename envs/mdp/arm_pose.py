@@ -147,7 +147,7 @@ class _Library:
     smoothly with the yaw: only the legs move relative to the arm)."""
 
     def __init__(self, env, path: str, start_clearance: float, goal_clearance: float, task_filter: dict,
-                 balance_voxel: float = 0.0):
+                 balance_voxel: float = 0.0, view_camera: dict | None = None):
         robot = env.scene["robot"]
         dev = env.device
         lib = np.load(path)
@@ -175,6 +175,22 @@ class _Library:
             "goal_task": self._pack((bclear >= goal_clearance) & task.unsqueeze(-1)),
         }
         self.n_brackets = bclear.shape[1]
+        # v6: "goal_view" = goal_any poses whose pocket the head camera sees whole (the camera is fixed to the
+        # torso and the pocket is stored in the torso frame, so this does not depend on the waist yaw)
+        if view_camera is not None:
+            c = view_camera
+            A = torch.tensor(c["A"], device=dev, dtype=torch.float32)
+            t = torch.tensor(c["t"], device=dev, dtype=torch.float32)
+            pc = (self.pocket - t) @ A                                                   # camera frame
+            z = pc[:, 2].clamp(min=1e-6)
+            u = c["cx"] + c["fx"] * pc[:, 0] / z
+            v = c["cy"] - c["fy"] * pc[:, 1] / z
+            rp = c["fx"] * c["radius"] / z + c["margin_px"]
+            lo_z, hi_z = c["z_range"]
+            view = (pc[:, 2] >= lo_z) & (pc[:, 2] <= hi_z) & (u - rp >= 0) & (u + rp <= c["width"]) \
+                & (v - rp >= 0) & (v + rp <= c["height"])
+            self.sets["goal_view"] = self._pack((bclear >= goal_clearance) & view.unsqueeze(-1))
+            print(f"[arm_pose] goal_view: {int(view.sum())} library pockets in the head camera's view")
         # "goal_bal": goal_any weighted by 1 / (poses in the same pocket voxel), per bracket -- even
         # over the reachable SPACE (uniform joint sampling crowds some places, e.g. the arm's side)
         self.weights = {}
@@ -229,6 +245,7 @@ def reset_arm_pose(
     task_filter: dict | None = None,
     hand_targets: dict | None = None,
     balance_voxel: float = 0.0,
+    view_camera: dict | None = None,
 ) -> None:
     """mode="reset": waist yaw for the episode (random bracket, uniform in
     it, joint + PD target), arm teleported to a library start pose that is
@@ -238,7 +255,8 @@ def reset_arm_pose(
     robot = env.scene["robot"]
     dev = env.device
     if not hasattr(env, "_arm_pose_lib"):
-        env._arm_pose_lib = _Library(env, library_file, start_clearance, goal_clearance, task_filter, balance_voxel)
+        env._arm_pose_lib = _Library(env, library_file, start_clearance, goal_clearance, task_filter, balance_voxel,
+                                     view_camera)
     L = env._arm_pose_lib
     P = pose_state(env)
     ids = torch.as_tensor(env_ids, device=dev, dtype=torch.long)
@@ -306,6 +324,7 @@ def advance_goals(
     push_prob: float = 0.0,
     push_max_n: float = 0.0,
     balanced: bool = False,
+    view_prob: float = 0.0,
 ) -> None:
     """mode="interval" (every step, after the rewards): a new goal where the
     episode just started (first step), the goal was reached this step, or it
@@ -339,6 +358,9 @@ def advance_goals(
     for _ in range(4):
         use_task = torch.rand(n, device=dev) < task_prob
         cand = torch.where(use_task, L.sample("goal_task", b), L.sample("goal_bal" if balanced else "goal_any", b))
+        if view_prob > 0.0:                    # v6: a share of goals the head camera sees (library "goal_view")
+            use_view = torch.rand(n, device=dev) < view_prob
+            cand = torch.where(use_view, L.sample("goal_view", b), cand)
         tgt = tp[ids] + quat_apply(tq[ids], L.pocket[cand])
         nrm = quat_apply(tq[ids], L.normal[cand])
         far = ((tgt - pocket[ids]).norm(dim=-1) > 0.05) | ((nrm * normal[ids]).sum(-1) < math.cos(math.radians(30)))

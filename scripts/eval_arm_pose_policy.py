@@ -39,7 +39,10 @@ from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
 import envs  # noqa: E402,F401
 
 KEYS = {"reached": "Curriculum/metrics/reached_share", "timeout_err_cm": "Curriculum/metrics/timeout_err_cm",
-        "hold_in_tol": "Curriculum/metrics/hold_in_tol_share", "collision_end": "Episode_Termination/collision"}
+        "hold_in_tol": "Curriculum/metrics/hold_in_tol_share", "collision_end": "Episode_Termination/collision",
+        # v5 / v6 tasks (absent elsewhere: printed as nan)
+        "swept": "Curriculum/fruit/swept_share", "visible": "Curriculum/visibility/visible_share",
+        "in_view": "Curriculum/visibility/in_view_share", "nb_hit": "Curriculum/visibility/neighbour_hit_share"}
 TAG = ""
 
 
@@ -55,6 +58,11 @@ def run(policy_path):
         # AppleArmPose-v3 (+ the waist yaw input): the same goal stream with its 36th input appended
         from envs.apple_arm_pose_env_cfg import ObservationsV3Cfg
         env_cfg.observations = ObservationsV3Cfg()
+    if n_in == 37 and "v6" in args.task:
+        # an AppleArmPose-v5 export on the v6 goal stream: v5's 37 inputs (via 0, fruit 1 on every stop goal, waist)
+        from envs.apple_arm_pose_v5_env_cfg import ObservationsV5Cfg
+        env_cfg.observations = ObservationsV5Cfg()
+        env_cfg.observations.policy.enable_corruption = False
     env = gym.make(args.task, cfg=env_cfg).unwrapped
     pol = torch.jit.load(policy_path, map_location=env.device).eval()
     obs, _ = env.reset()
@@ -80,7 +88,8 @@ def main():
         r["policy"] = p
         rows.append(r)
         print(f"[eval] {p}: reached {r['reached'] * 100:.1f}%, timeout error {r['timeout_err_cm']:.1f} cm, hold in tol "
-              f"{r['hold_in_tol'] * 100:.0f}%, collision ends {r['collision_end'] * 100:.1f}%", flush=True)
+              f"{r['hold_in_tol'] * 100:.0f}%, collision ends {r['collision_end'] * 100:.1f}%, swept {r['swept']:.3f}, "
+              f"visible {r['visible']:.3f}, in view {r['in_view']:.3f}, neighbour hits {r['nb_hit']:.3f}", flush=True)
     out = os.path.join(REPO, "logs", "sim2real", f"eval_arm_pose_{args.task}.jsonl")
     with open(out, "a") as f:
         for r in rows:

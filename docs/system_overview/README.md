@@ -7,7 +7,8 @@ stops; and a ranked list of problems and optimisations. All diagrams are plain t
 
 Section 0 separates what ran on the real robot (last session 2026-10-21 17:10-17:15: dual-3 daemon on v20 md5 95a864ae,
 onboard runner, onboard vision, harvest and follow toys, sim2real commit 3227fc5) from what was built after it and only
-tested in simulation (AppleArmPose-v5, aim map, AppleGraspArmPose-v2/v3, v5 I/O in `sim2real/`, not wired in).
+tested in simulation (AppleArmPose-v5, aim map, AppleGraspArmPose-v2/v3, v5 I/O in `sim2real/`, not wired in;
+AppleArmPose-v6 camera-aware reach, 2026-12-14, report in `docs/reach_v6/`).
 
 `SYSTEM_OVERVIEW_sim2real_2026_10_17.*` is the first version, kept for reference.
 

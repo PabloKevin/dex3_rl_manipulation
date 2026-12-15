@@ -518,6 +518,19 @@ class AppleArmPoseV5PPORunnerCfg(AppleArmPosePPORunnerCfg):
 
 
 @configclass
+class AppleArmPoseV6PPORunnerCfg(AppleArmPoseV5PPORunnerCfg):
+    """AppleArmPose-v6: the camera-aware arm policy (34 inputs), FINE-TUNED from v5 (warm start
+    logs/rsl_rl/apple_arm_pose_v6/warmstart_v5/model_0.pt, scripts/warmstart_v6_from_v5.py). Fine-tune settings
+    (lesson of v2/v4: entropy 0.005 on a trained policy wrecked it; 0.001 is stable). Own log folder."""
+    experiment_name = "apple_arm_pose_v6"
+    max_iterations = 1400
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.algorithm.entropy_coef = 0.001
+
+
+@configclass
 class AppleGraspArmPoseV2PPORunnerCfg(AppleGraspArmPosePPORunnerCfg):
     """AppleGraspArmPose-v2: the tactile grasp behind the frozen AppleArmPose-v5 fruit reach, fingers only, fine-tuned from
     the AppleGraspSpindle-v3 grasp (warmstart_spindle_v3/model_0.pt, std 0.2; entropy 0.001), on

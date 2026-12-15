@@ -164,6 +164,25 @@ def _reach_obs(
         sensor_cfg.resolve(env.scene)
         env._autoplay_sensor_cfg = sensor_cfg
 
+    if layout == "arm_pose_v6":
+        # AppleArmPose-v6 (envs/apple_arm_pose_v6_env_cfg.py): 34 = the v5 37 without the via flag, the fruit
+        # flag and the waist yaw -- arm pos / vel, goal - pocket, goal - shoulder, goal normal / finger in the
+        # palm frame, finger_on, previous raw action
+        from . import arm_pose as ap
+        from . import arm_pose_visible as apv
+
+        pk = waist["pocket_local"]
+        return torch.cat([
+            joint_pos_selected(env, arm_cfg),
+            joint_vel_selected(env, arm_cfg),
+            ap.obs_goal_delta(env, pk),
+            ap.obs_goal_position(env, pk),
+            ap.obs_goal_normal(env, pk),
+            ap.obs_goal_finger(env, pk),
+            apv.obs_finger_on(env),
+            prev_raw_action,
+        ], dim=-1)
+
     if layout == "arm_pose_v5":
         # AppleArmPose-v5 (envs/apple_arm_pose_v5_env_cfg.py): 37 = the "arm_pose" 35 with a third
         # flag (the goal is a fruit) and the waist yaw appended; the goal is the fruit goal
@@ -718,7 +737,7 @@ class ReachHandoffJointPositionAction(RateLimitedJointPositionAction):
                 from .arm_pose import waypoint_reach_step
 
                 waypoint_reach_step(self._env, ~phase.squeeze(-1), **self.cfg.reach_arm_pose)
-            elif self.cfg.reach_obs_layout == "arm_pose_v5":
+            elif self.cfg.reach_obs_layout in ("arm_pose_v5", "arm_pose_v6"):
                 from .arm_pose_fruit import fruit_reach_step
 
                 fruit_reach_step(self._env, ~phase.squeeze(-1), **self.cfg.reach_arm_pose)

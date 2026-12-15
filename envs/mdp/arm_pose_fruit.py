@@ -84,6 +84,7 @@ def assign_fruit(
     jump_every_s: float = 2.5,
     jump_range: tuple[float, float] = (0.005, 0.03),
     swept_depth: float = 0.02,
+    all_stop: bool = False,
 ) -> None:
     """mode="interval" (every step, right AFTER arm_pose.advance_goals):
     the goals drawn this step become fruit goals with fruit_prob when they
@@ -93,7 +94,7 @@ def assign_fruit(
     harvest leaves them free). Then the tracked fruit goals jump: on
     average once per jump_every_s, by jump_range metres in a random
     direction (the progress shaping's previous distance moved with it, so a
-    jump pays nothing)."""
+    jump pays nothing). all_stop (v6): every stop goal is a fruit goal, wherever it is."""
     P = ap.pose_state(env)
     F = fruit_state(env)
     dev = env.device
@@ -112,6 +113,8 @@ def assign_fruit(
         rel = quat_apply_inverse(tq[ids], P.target[ids] - sh)
         tilt_ok = nrm_t[:, 2].abs() <= torch.sin(torch.deg2rad(torch.tensor(max_tilt_deg, device=dev)))
         like = tilt_ok & (rel[:, 0] >= min_forward) & (nrm_t[:, 0] > 0.0) & ~P.via[ids]
+        if all_stop:                                   # v6: every stop goal carries the virtual fruit (no flag input)
+            like = ~P.via[ids]
         on = like & (torch.rand(n, device=dev) < fruit_prob)
         F.on[ids] = on
         F.tracked[ids] = on & (torch.rand(n, device=dev) < tracked_prob)
