@@ -97,6 +97,16 @@ p.add_argument("--sync_over", type=float, default=0.05,
 p.add_argument("--sync_preload", type=float, default=0.2,
                help="(sync) once every finger touches, each joint closes this far (rad) past the angle it touched at and "
                     "stays there (no force loop on the pads: under-reading pads curl the tips to their limits)")
+p.add_argument("--thumb_tip_extra", type=float, default=0.3,
+               help="(sync) the thumb tip (thumb_2) aims this much (rad) further closed than the others, in the pocket "
+                    "pose and in its preload, and may lag its encoder by this much more (a deeper tip wrap)")
+p.add_argument("--thumb_tip_min", type=float, default=None,
+               help="(sync) the thumb tip's preload target is at least this closed (rad, e.g. -0.75): small apples, "
+                    "where the tip only touches the fruit's edge, get a deeper wrap; large ones are already past it")
+p.add_argument("--thumb_tip_small_r", type=float, default=0.039,
+               help="(sync) --thumb_tip_extra applies only to apples whose estimated radius is below this (m); 0 = all. "
+                    "Default 0.3 rad below 39 mm (2026-12-15, 80 trees: 66/80 vs 61/80 without; +0.3 on every apple "
+                    "61/80: large apples, whose tip already wraps, then slip or drop)")
 p.add_argument("--calib_pocket", default=None,
                help="calibration only: the apple held still at the pocket (every tree's own radius), each finger's base "
                     "then tip closed slowly until its link touches the apple; the joint angles saved to this .npz, exit")
@@ -236,6 +246,59 @@ p.add_argument("--video_fps", type=int, default=25)
 p.add_argument("--video_res", type=int, nargs=2, default=[1920, 1080])
 p.add_argument("--cam_eye", type=float, nargs=3, default=None, help="relative to the centre of the env grid")
 p.add_argument("--cam_lookat", type=float, nargs=3, default=None)
+p.add_argument("--video_overlay", type=int, default=1,
+               help="1 (with --video): the pocket drawn on top (green ring, env 0), the head camera's own image in the "
+                    "bottom-right corner (the pocket drawn there too) and a caption with the apple size and the state")
+p.add_argument("--video_cam_scale", type=float, default=1.5, help="the head camera inset's size x its 424x240 image")
+p.add_argument("--regrasp", type=int, default=1,
+               help="(sync) after the close, the apple's centre is fitted from the finger JOINT ANGLES alone (a sphere of "
+                    "the estimated radius that every blocked finger touches and no link enters: hand collision hulls, "
+                    "envs/assets/hand_collision_points.npz); a finger closed on air, or a fitted centre more than "
+                    "--regrasp_tol off the pocket -> the fingers open a little (a missed finger to the cup), ONE "
+                    "Jacobian (DLS) step moves the pocket onto the fitted centre, the sync close again. At most this "
+                    "many times per apple (0 = fit and log only)")
+p.add_argument("--regrasp_tol", type=float, default=0.015,
+               help="(regrasp) with every finger on: the fitted centre this far (m, the --regrasp_axes components) from "
+                    "--regrasp_target triggers too; a finger closed on air always triggers")
+p.add_argument("--regrasp_target", type=float, nargs=3, default=[-0.013, 0.012, 0.001],
+               help="(regrasp) where the apple centre sits in a GOOD grasp, palm frame from the pocket, m (x along the "
+                    "fingers, y out of the palm, z to the index): the median of 54 deposited 3-finger grasps, 2026-12-16")
+p.add_argument("--regrasp_axes", type=float, nargs=3, default=[1.0, 0.0, 1.0],
+               help="(regrasp) per palm axis share of the correction: the fit is good along x / z (p90 5 / 3 mm) and "
+                    "poor along y, out of the palm (p90 29 mm) -> y not corrected")
+p.add_argument("--regrasp_open", type=float, default=0.25, help="(regrasp) each touching joint opens this much, rad")
+p.add_argument("--regrasp_move_s", type=float, default=0.5, help="(regrasp) time of each Jacobian move, s")
+p.add_argument("--regrasp_max_m", type=float, default=0.03, help="(regrasp) the largest correction, m")
+p.add_argument("--block_lag", type=float, default=0.08,
+               help="(fit) a joint this far (rad) behind its closing command, not at its joint limit, is blocked by "
+                    "the fruit (encoders only)")
+p.add_argument("--goal_deep", type=float, default=0.0,
+               help="the reach's apple goal this far (m) PAST the detected apple along the approach normal: the "
+                    "apple starts closer to the palm (2026-12-16: good grasps sat 1.2 cm out of the pocket, failures 2-4 cm)")
+p.add_argument("--push_in", type=float, default=0.025,
+               help="(sync) > 0: after the close (and any regrasp), the palm pads reading nothing (sum <= --curl_palm_n) "
+                    "= the apple is not against the palm: the fingers loosen (--regrasp_open), the palm advances along "
+                    "its normal up to this far (m; Jacobian steps), stopping early once the palm pads read, then the sync "
+                    "close again. Once per apple. Safe without the pads: a seated apple just swings with the hand. "
+                    "2026-12-16, 80 trees: 69/80 vs 62/80 without (detach slips 10 -> 1); 0 = off")
+p.add_argument("--curl", type=int, default=0,
+               help="(sync) after the close (and any regrasp): CURL-IN, the proximal joints (index_0, middle_0, "
+                    "thumb_1) curl on while the tips keep their preload, to draw the apple into the palm; each "
+                    "proximal joint stops when it stalls (its encoder lag --curl_stall over its lag at the start), all "
+                    "stop on palm pad force, --curl_max, or a tip running free (lost the apple)")
+# (curl, 2026-12-16 seed 11: no gain, 13/16 either way: the proximal joints stall at once and the apple slides to the
+#  wrist, not into the palm -- left off)
+p.add_argument("--curl_max", type=float, default=0.4, help="(curl) the most each proximal joint curls on, rad")
+p.add_argument("--curl_speed", type=float, default=0.4, help="(curl) proximal curl speed, rad/s")
+p.add_argument("--curl_stall", type=float, default=0.06, help="(curl) proximal joint lag increase = stalled, rad")
+p.add_argument("--curl_palm_n", type=float, default=0.5, help="(curl) palm pads (sum, sensed) over this = in the palm, N")
+p.add_argument("--curl_tip_max", type=float, default=0.5,
+               help="(curl) a tip joint that closes this far during the curl ran free off the apple: stop, rad")
+p.add_argument("--curl_joints", nargs="+", default=["index_0", "middle_0", "thumb_1"], help="(curl) joints that curl")
+p.add_argument("--stop_after_pull", action="store_true",
+               help="end the run once every env's pull is over (apple detached in the hand, or a failure): reach, "
+                    "pregrasp, grasp and pull only, for short videos (no return / deposit; the CSV counts it as not deposited)")
+p.add_argument("--apple_r_mm", type=float, default=None, help="every apple this radius (mm) instead of 32-48 at random")
 AppLauncher.add_app_launcher_args(p)
 args = p.parse_args()
 _V6 = args.arm_layout == "v6"
@@ -361,6 +424,13 @@ if not args.probe:
     bk.add_to_scene(cfg.scene)
 if args.grasp == "scripted" and not args.learned_grasp:
     cfg.scene.robot.actuators["right_hand"].stiffness = args.hand_kp
+if args.apple_r_mm is not None:
+    cfg.events.randomize_tree_geometry.params["radius_range"] = (args.apple_r_mm / 1000.0,) * 2
+OVERLAY = bool(args.video) and bool(args.video_overlay)
+if OVERLAY:
+    from envs.apple_reach_visible_env_cfg import CAMERA_D435I
+    from envs.mdp.visible_reach import head_camera_sensor_cfg
+    cfg.scene.head_camera_image = head_camera_sensor_cfg(CAMERA_D435I)
 if args.video:
     cfg.viewer.resolution = tuple(args.video_res)
 env = gym.make("AppleGrasp-v1", cfg=cfg, render_mode="rgb_array" if args.video else None).unwrapped
@@ -479,6 +549,13 @@ if WRAP:
     sync_q1 = H_CUP.expand(N, HD).clone()
     sync_jd = torch.zeros(N, HD, dtype=torch.bool, device=dev)  # (sync) joint on its pad / blocked / at its end
     sync_qt = torch.zeros(N, HD, device=dev)                    # (sync) each joint's measured angle when it got there
+    tip_x = torch.zeros(N, device=dev)                          # (sync) per env thumb tip extra closure, rad
+    curl_on = torch.zeros(N, dtype=torch.bool, device=dev)      # (curl) curling now
+    curl_off = torch.zeros(N, HD, device=dev)                   # (curl) extra closure on top of touch + preload, rad
+    curl_stop = torch.zeros(N, HD, dtype=torch.bool, device=dev)
+    curl_lead0 = torch.zeros(N, HD, device=dev)
+    curl_q0 = torch.zeros(N, HD, device=dev)
+    curl_lost = torch.zeros(N, dtype=torch.bool, device=dev)
 
 
 def pocket_pose(r):
@@ -517,6 +594,12 @@ def fruit_to_pocket():
     return (apple.data.root_pos_w - pocket_now()[0]).norm(dim=-1)
 
 
+def true_off_palm(i):
+    """sim truth: apple centre - pocket in the palm frame (x fingers, y out of the palm, z index), m -> numpy [3]"""
+    pq = robot.data.body_quat_w[i:i + 1, palm_id]
+    return quat_apply_inverse(pq, (apple.data.root_pos_w[i] - pocket_now()[0][i]).view(1, 3))[0].cpu().numpy()
+
+
 # the basket point B: fixed to the ground, from the shoulder with the waist at 0 (computed once per env at
 # the first reset: the robot's pelvis is fixed, so it is the same in env-local terms every time)
 B_LOCAL = None
@@ -549,7 +632,9 @@ def basket_drop(i):
 (S_START, S_TO_READY, S_APPROACH, S_PREGRASP, S_GRASP, S_TWIST, S_DETACH, S_RETURN, S_CHECK, S_TO_HOME,
  S_WAIST_DEP, S_TO_DEP, S_DEPOSIT, S_RELEASE, S_BACK, S_DEP_HOME, S_WAIST_BACK, S_FAILHOME, S_DONE, S_ROLL, S_JTWIST) = range(21)
 NAMES = ["start", "to_ready", "approach", "pregrasp", "grasp", "twist", "detach", "return", "check", "to_home",
-         "waist_dep", "to_dep", "deposit", "release", "back", "dep_home", "waist_back", "fail_home", "done", "roll", "jtwist"]
+         "waist_dep", "to_dep", "deposit", "release", "back", "dep_home", "waist_back", "fail_home", "done", "roll", "jtwist",
+         "regrasp"]
+S_REGRASP = 21
 
 st = torch.full((N,), S_START, dtype=torch.long, device=dev)
 t_st = torch.zeros(N, device=dev)
@@ -579,10 +664,18 @@ grip_since = torch.full((N,), float("nan"), device=dev)
 held_since = torch.full((N,), float("nan"), device=dev)
 sc_stopped = torch.zeros(N, 3, dtype=torch.bool, device=dev)
 holding = torch.zeros(N, dtype=torch.bool, device=dev)       # scripted grip: force-regulated fingers
+rg = [None] * N            # (regrasp) the running correction
+rg_n = [0] * N             # (regrasp) corrections made on this apple
+push_n = [0] * N           # (push-in) palm pushes made on this apple
+cphase = [None] * N        # (curl) None, dict(phase="curl"|"hold", t0, ...)
+rg_keep = [False] * N      # (regrasp) the next close starts from the fingers' current (partly open) pose
+rhat = [None] * N          # the radius estimate the close uses, kept across the regrasps of one apple
+last_fit = [None] * N      # (fit) the latest joint-angle sphere fit, for the log / video
 t_closed = torch.full((N,), float("nan"), device=dev)
 twist_sign = torch.ones(N, device=dev)
 ready_frame = [None] * N
 apple_goal = [None] * N
+reach_err_v = float("nan")       # (video caption) env 0's pocket-goal distance when its reach ended
 n_deposits = 0
 DIAG, SEG = {}, [None] * N
 reaimed = [False] * N
@@ -763,7 +856,7 @@ def make_plan(i):
     for k in range(1, args.stage_line + 1):
         f = k / (args.stage_line + 1)
         plan.append((f"line {k}", stage + (a - stage) * f, u.clone(), fin[i].clone(), False, True, False))
-    plan.append(("apple", a.clone(), u.clone(), fin[i].clone(), False, False, False))
+    plan.append(("apple", a + args.goal_deep * u, u.clone(), fin[i].clone(), False, False, False))
     if args.stage == "none":
         plan = plan[1:]
     ready_frame[i] = (pk[i].clone(), nrm[i].clone(), fin[i].clone())
@@ -920,6 +1013,8 @@ def park_apples():
 
 def begin_apple(i, new_tree):
     """At HOME, the hand open: (re)start the harvest of this env's apple."""
+    rg[i], rg_n[i], rg_keep[i], rhat[i], last_fit[i] = None, 0, False, None, None
+    push_n[i] = 0
     if new_tree:
         note(i, f"new tree: {int((~parked[i, 1:]).sum()) + 1} apples, neighbours >= {args.apple_gap * 100:.0f} cm away")
         tries[i] = 0
@@ -1018,6 +1113,316 @@ if args.video:
     os.makedirs(os.path.dirname(os.path.abspath(args.video)), exist_ok=True)
     video = imageio.get_writer(args.video, fps=args.video_fps, codec="libx264", quality=8, macro_block_size=8)
     video_every = max(1, round(1.0 / (args.video_fps * dt)))
+
+
+
+# ── the joint-angle sphere fit and the regrasp ──
+HAND_PTS = None
+if SYNC:
+    _hp = np.load(os.path.join(REPO, "envs", "assets", "hand_collision_points.npz"))
+    _FIT_LINKS = {"thumb": ["right_hand_thumb_1_link", "right_hand_thumb_2_link"],
+                  "index": ["right_hand_index_0_link", "right_hand_index_1_link"],
+                  "middle": ["right_hand_middle_0_link", "right_hand_middle_1_link"],
+                  "palm": ["right_hand_palm_link"]}
+    HAND_PTS = {ln: (robot.data.body_names.index(ln), torch.tensor(_hp[ln][::2], device=dev))
+                for lns in _FIT_LINKS.values() for ln in lns}
+_FINGER_J = {"thumb": ("thumb_1", "thumb_2"), "index": ("index_0", "index_1"), "middle": ("middle_0", "middle_1")}
+_G1 = torch.linspace(-1.0, 1.0, 11, device=dev)
+_GRID = torch.stack(torch.meshgrid(_G1, _G1, _G1, indexing="ij"), -1).reshape(-1, 3)
+
+
+def _sphere_fit(i, blocked, r, prior, c0):
+    """The apple centre (world) from the hand pose alone: a sphere of radius r that each BLOCKED finger touches
+    (its nearest link surface on the sphere), no link enters, near the camera's estimate `prior` (weak pull);
+    coarse-to-fine grid search around c0."""
+    P = {ln: robot.data.body_pos_w[i, b] + quat_apply(robot.data.body_quat_w[i, b].expand(len(pt), 4), pt)
+         for ln, (b, pt) in HAND_PTS.items()}
+    best, span = c0.clone(), 0.04
+    for _ in range(4):
+        C = best + _GRID * span
+        cost = 0.01 * ((C - prior) ** 2).sum(-1)
+        for f, lns in _FIT_LINKS.items():
+            dl = torch.stack([torch.cdist(C, P[ln]).min(-1).values - r for ln in lns])
+            cost = cost + (torch.relu(-dl) ** 2).sum(0)
+            if f != "palm" and blocked[f]:
+                cost = cost + dl.min(0).values ** 2
+        k = int(cost.argmin())
+        best, span = C[k].clone(), span * 0.3
+    return best, float(cost[k])
+
+
+def grasp_fit(i):
+    """After a close: which fingers are blocked (encoders: lagging their command, not at a joint limit) and the
+    sphere fit -> dict (e = fitted centre - pocket, world; sim-truth error for the log)."""
+    qh = robot.data.joint_pos[i, hand._joint_ids]
+    lag = (h_cmd[i] - qh) * _dir
+    lim = robot.data.soft_joint_pos_limits[i, hand._joint_ids]
+    at_lim = ((qh - lim[:, 0]).abs() < 0.03) | ((lim[:, 1] - qh).abs() < 0.03)
+    blocked = {f: any(float(lag[_WJ[n]]) > args.block_lag and not bool(at_lim[_WJ[n]]) for n in js)
+               for f, js in _FINGER_J.items()}
+    pk = pocket_now()[0][i]
+    prior = apple_goal[i] if apple_goal[i] is not None else pk
+    r = rhat[i] if rhat[i] is not None else 0.04
+    c, cost = _sphere_fit(i, blocked, r, prior, pk)
+    if os.environ.get("FIT_DEBUG"):
+        tru_ = apple.data.root_pos_w[i]
+        for nm_, cc in (("fit", c), ("truth", tru_), ("prior", prior)):
+            ds = {}
+            for f, lns in _FIT_LINKS.items():
+                for ln in lns:
+                    b_, pt = HAND_PTS[ln]
+                    Pw = robot.data.body_pos_w[i, b_] + quat_apply(robot.data.body_quat_w[i, b_].expand(len(pt), 4), pt)
+                    ds[ln.replace("right_hand_", "").replace("_link", "")] = round((float((Pw - cc).norm(dim=-1).min()) - r) * 1000, 1)
+            print(f"[fitdbg] {nm_}: r {r * 1000:.1f} true r {float(env._apple_radius[i]) * 1000:.1f} mm; link surface - sphere (mm) {ds}", flush=True)
+    e = c - pk
+    pq = robot.data.body_quat_w[i:i + 1, palm_id]
+    tru = apple.data.root_pos_w[i]
+    e_palm_t = quat_apply_inverse(pq, e.view(1, 3))[0]
+    corr_palm = (e_palm_t - torch.tensor(args.regrasp_target, device=dev)) * torch.tensor(args.regrasp_axes, device=dev)
+    out = dict(c=c, e=e, e_norm=float(e.norm()), e_palm=e_palm_t.cpu().numpy(),
+               corr=quat_apply(pq, corr_palm.view(1, 3))[0], corr_palm=corr_palm.cpu().numpy(),
+               corr_norm=float(corr_palm.norm()),
+               blocked=blocked, free_any=not all(blocked.values()),
+               blocked_s="".join(f[0].upper() if b else f[0] for f, b in blocked.items()),
+               lag=[float(lag[_WJ[n]]) for f in _FINGER_J for n in _FINGER_J[f]], cost=cost,
+               err_true=float((c - tru).norm()), true_off=float((tru - pk).norm()))
+    out["close"] = rg_n[i] + 1
+    last_fit[i] = out
+    return out
+
+
+def start_regrasp(i, dec):
+    """The fingers open a little (a finger that closed on air: to the cup, it is curled past the fruit), then
+    regrasp_step moves the pocket onto the fitted centre."""
+    dec["regrasp"] = True
+    rg_n[i] += 1
+    holding[i] = False
+    qh = robot.data.joint_pos[i, hand._joint_ids].clone()
+    h1 = qh.clone()
+    for f, js in _FINGER_J.items():
+        for n in js:
+            k = _WJ[n]
+            h1[k] = H_CUP[k] if not dec["blocked"][f] else qh[k] - args.regrasp_open * _dir[k]
+            if float((h1[k] - H_OPEN[k]) * _dir[k]) < 0:
+                h1[k] = H_OPEN[k]
+    e = dec["corr"]
+    if float(e.norm()) > args.regrasp_max_m:
+        e = e * (args.regrasp_max_m / float(e.norm()))
+    rg[i] = dict(phase="open", h0=h_cmd[i].clone(), h1=h1, palm_t=robot.data.body_pos_w[i, palm_id] + e,
+                 palm_q=robot.data.body_quat_w[i, palm_id].clone())
+    note(i, f"REGRASP {rg_n[i]}: {'a finger closed on air' if dec['free_any'] else 'off centre'} "
+            f"({dec['blocked_s']}), move the hand {np.round(dec['corr_palm'] * 100, 1).tolist()} cm (palm frame)")
+    go(i, S_REGRASP)
+
+
+def start_push(i, palm_n):
+    """PUSH-IN: the touching fingers loosen, the palm goes --push_in along its normal (into the apple)."""
+    push_n[i] += 1
+    holding[i] = False
+    qh = robot.data.joint_pos[i, hand._joint_ids].clone()
+    h1 = qh.clone()
+    for n, k in _WJ.items():
+        h1[k] = qh[k] - args.regrasp_open * _dir[k]
+        if float((h1[k] - H_OPEN[k]) * _dir[k]) < 0:
+            h1[k] = H_OPEN[k]
+    pq = robot.data.body_quat_w[i:i + 1, palm_id]
+    nrm_ = quat_apply(pq, torch.tensor([[0.0, 1.0, 0.0]], device=dev))[0]
+    rg[i] = dict(phase="open", h0=h_cmd[i].clone(), h1=h1, push=True, y0=true_off_palm(i),
+                 palm_t=robot.data.body_pos_w[i, palm_id] + args.push_in * nrm_,
+                 palm_q=robot.data.body_quat_w[i, palm_id].clone())
+    note(i, f"PUSH-IN: palm pads {palm_n:.1f} N (not seated): loosen, palm {args.push_in * 100:.1f} cm along its normal")
+    go(i, S_REGRASP)
+
+
+def regrasp_step(i):
+    """ONE damped-least-squares Jacobian step of the arm toward the regrasp palm target (orientation kept), on the
+    commanded targets (harvest.DifferentialIK.step); the other envs' rows are not used."""
+    pos = robot.data.body_pos_w[:, palm_id].clone()
+    quat = robot.data.body_quat_w[:, palm_id].clone()
+    pos[i], quat[i] = rg[i]["palm_t"], rg[i]["palm_q"]
+    return ik.step(pos, quat, base=q_cmd, max_dq=0.15)[i].clone()
+
+
+GREEN, ORANGE, BLUE = (60, 255, 60), (255, 150, 0), (80, 160, 255)
+
+
+def _ring(img, u, v, r, txt=None, col_=GREEN, cross=False, below=False):
+    """a ring + centre dot (or an X) with a dark outline at pixel (u, v), drawn on top of everything"""
+    import cv2
+    c = (int(round(u)), int(round(v)))
+    if not (-r <= c[0] < img.shape[1] + r and -r <= c[1] < img.shape[0] + r):
+        return
+    for col, th in (((0, 0, 0), 4), (col_, 2)):
+        if cross:
+            cv2.line(img, (c[0] - r, c[1] - r), (c[0] + r, c[1] + r), col, th, cv2.LINE_AA)
+            cv2.line(img, (c[0] - r, c[1] + r), (c[0] + r, c[1] - r), col, th, cv2.LINE_AA)
+        else:
+            cv2.circle(img, c, r, col, th, cv2.LINE_AA)
+            cv2.circle(img, c, max(2, r // 5), col, -1 if th == 2 else th, cv2.LINE_AA)
+    if txt:
+        org = (c[0] + r + 4, c[1] + (r + 14 if below else 5))
+        for col, th in (((0, 0, 0), 4), (col_, 1)):
+            cv2.putText(img, txt, org, cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, th, cv2.LINE_AA)
+
+
+def _headcam_project(p_w):
+    """world point -> (u, v) in the head camera's 424x240 image by the camera model the tracker uses
+    (visible_reach.camera_pose_w: torso_link pose x the calibrated A, t), or None behind it"""
+    from envs.mdp.visible_reach import camera_pose_w
+    pos, R = camera_pose_w(env, CAMERA_D435I)
+    pc = (p_w - pos[0]) @ R[0]
+    if float(pc[2]) < 0.02:
+        return None
+    c = CAMERA_D435I
+    return float(c["cx"] + c["fx"] * pc[0] / pc[2]), float(c["cy"] - c["fy"] * pc[1] / pc[2])
+
+
+def _viewport_project(p_w):
+    """world point -> pixel (u, v) in the rendered viewport frame, or None behind the camera"""
+    from pxr import Usd, UsdGeom, Gf
+    import omni.usd
+    stage = omni.usd.get_context().get_stage()
+    prim = stage.GetPrimAtPath(env.viewport_camera_controller.cfg.cam_prim_path)
+    cam = UsdGeom.Camera(prim)
+    m = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+    pc = m.GetInverse().Transform(Gf.Vec3d(*[float(x) for x in p_w]))
+    if pc[2] >= -1e-3:
+        return None
+    W, H = args.video_res
+    s_ = float(cam.GetFocalLengthAttr().Get()) / (0.5 * float(cam.GetHorizontalApertureAttr().Get())) * 0.5 * W
+    return W / 2 + s_ * pc[0] / -pc[2], H / 2 - s_ * pc[1] / -pc[2]
+
+
+_RAMP = [(251, 226, 205), (244, 197, 158), (236, 167, 109), (229, 135, 57), (191, 106, 37), (149, 79, 24), (107, 54, 13)]
+_RAMP = [(c[2], c[1], c[0]) for c in _RAMP]      # tactile_force_gui's ramp (#cde2fb .. #0d366b), as RGB
+
+
+def _ramp_rgb(v):
+    v = min(max(v, 0.0), 1.0) * (len(_RAMP) - 1)
+    k = min(int(v), len(_RAMP) - 2)
+    f = v - k
+    return tuple(int(round(a + (b - a) * f)) for a, b in zip(_RAMP[k], _RAMP[k + 1]))
+
+
+def _tactile_panel(img, W_=440, H_=450, full_n=15.0):
+    """Top right: the 9 pads as the grasp reads them (pad_forces: pad face only, the real-pad dead band, gain, noise,
+    dead taxels), on the hand schematic of scripts/tactile_monitor.py (top-down, data x 0..1.05, y 0.05..1.0)."""
+    import cv2
+    from scripts import tactile_layout as TL
+    x0, y0 = img.shape[1] - W_ - 20, 20
+    pan = np.full((H_, W_, 3), (252, 252, 251), np.uint8)
+    hh = H_ - 110
+    X = lambda x: int(x * W_ / 1.05)
+    Y = lambda y: int((1.0 - y) * hh / 0.95)
+    ol, fill = (150, 148, 140), (244, 243, 239)
+    for (bx, by, bw, bh) in ((0.32, 0.28, 0.34, 0.28), (0.25, 0.55, 0.11, 0.40), (0.48, 0.55, 0.11, 0.44)):
+        cv2.rectangle(pan, (X(bx), Y(by + bh)), (X(bx + bw), Y(by)), fill, -1)
+        cv2.rectangle(pan, (X(bx), Y(by + bh)), (X(bx + bw), Y(by)), ol, 2, cv2.LINE_AA)
+    cv2.ellipse(pan, (X(0.77), Y(0.28)), (X(0.17), int(0.075 * hh / 0.95)), 35, 0, 360, fill, -1)
+    cv2.ellipse(pan, (X(0.77), Y(0.28)), (X(0.17), int(0.075 * hh / 0.95)), 35, 0, 360, ol, 2, cv2.LINE_AA)
+    f9 = pad_forces()[0].cpu().numpy()
+    R_ = getattr(env, "_tactile_realism", None)
+    alive = R_["alive"][0].cpu().numpy() if R_ is not None else np.ones(9)
+    for k, tx in enumerate(TL.TAXELS):
+        c = (X(tx.xy[0]), Y(tx.xy[1]))
+        dead = alive[k] < 0.5
+        col = (195, 194, 183) if dead else _ramp_rgb(f9[k] / full_n)
+        cv2.circle(pan, c, 22, col, -1, cv2.LINE_AA)
+        cv2.circle(pan, c, 22, (60, 60, 60), 1, cv2.LINE_AA)
+        txt = "dead" if dead else f"{f9[k]:.1f}"
+        tc = (255, 255, 255) if (not dead and f9[k] / full_n > 0.45) else (20, 20, 20)
+        cv2.putText(pan, txt, (c[0] - 17, c[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.45, tc, 1, cv2.LINE_AA)
+    cv2.putText(pan, "pads (N), as the grasp reads them", (8, hh + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (30, 30, 30), 1, cv2.LINE_AA)
+    cv2.putText(pan, "palm: 3 pads on one sim link", (8, hh + 28), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (90, 90, 90), 1, cv2.LINE_AA)
+    F = last_fit[0]
+    if F is not None:
+        bl, lag = F["blocked"], F["lag"]
+        put = lambda txt, k: cv2.putText(pan, txt, (8, hh + 50 + 19 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (20, 20, 20), 1,
+                                         cv2.LINE_AA)
+        put(f"close {F['close']} (joints): " + "  ".join(
+            f"{f} {'ON' if bl[f] else 'AIR'} {max(lag[2 * j], lag[2 * j + 1]):.2f}"
+            for j, f in enumerate(("thumb", "index", "middle"))), 0)
+        put(f"fit: centre - pocket {F['e_norm'] * 100:.1f} cm (sim truth {F['true_off'] * 100:.1f}, err "
+            f"{F['err_true'] * 1000:.0f} mm)", 1)
+        if F.get("corr_norm") is not None:
+            put(f"correction x/z {np.round(F['corr_palm'][[0, 2]] * 100, 1).tolist()} cm"
+                + ("  -> REGRASP" if F.get("regrasp") else ""), 2)
+    cv2.rectangle(pan, (0, 0), (W_ - 1, H_ - 1), (255, 204, 0), 3)
+    img[y0:y0 + H_, x0:x0 + W_] = pan
+
+
+def overlay(frame):
+    """--video_overlay: the pocket on the scene view, the head camera inset (bottom right), the caption"""
+    import cv2
+    img = np.ascontiguousarray(np.array(frame)[..., :3])
+    pk_t = pocket_now()[0][0]
+    g_t = apple_goal[0]
+    if g_t is not None:
+        uv = _viewport_project(g_t.cpu().numpy())
+        if uv is not None:
+            _ring(img, uv[0], uv[1], 9, "goal", ORANGE, cross=True, below=True)
+    uv = _viewport_project(pk_t.cpu().numpy())
+    if uv is not None:
+        _ring(img, uv[0], uv[1], 11, "pocket")
+    if last_fit[0] is not None and int(st[0]) in (S_GRASP, S_REGRASP):
+        uv = _viewport_project(last_fit[0]["c"].cpu().numpy())
+        if uv is not None:
+            _ring(img, uv[0], uv[1], 7, "fit", BLUE)
+    cam_s = env.scene["head_camera_image"]
+    rgb = cam_s.data.output.get("rgb")
+    if rgb is not None:
+        cimg = np.ascontiguousarray(rgb[0, ..., :3].cpu().numpy().astype(np.uint8))
+        if g_t is not None:
+            uv = _headcam_project(g_t)
+            if uv is not None:
+                _ring(cimg, uv[0], uv[1], 5, None, ORANGE, cross=True)
+        uv = _headcam_project(pk_t)
+        if uv is not None:
+            _ring(cimg, uv[0], uv[1], 6)
+        if os.environ.get("OVERLAY_DEBUG"):
+            # the sensor's own pose (ROS optical frame) for the same pocket, and the true apple centre (model)
+            pc = quat_apply_inverse(cam_s.data.quat_w_ros[0:1], (pk_t - cam_s.data.pos_w[0]).view(1, 3))[0]
+            if float(pc[2]) > 0.02:
+                K = cam_s.data.intrinsic_matrices[0]
+                _ring(cimg, float(K[0, 0] * pc[0] / pc[2] + K[0, 2]), float(K[1, 1] * pc[1] / pc[2] + K[1, 2]), 6, None, BLUE)
+            uv = _headcam_project(apple.data.root_pos_w[0])
+            if uv is not None:
+                _ring(cimg, uv[0], uv[1], 3, None, (255, 255, 255))
+        sc = args.video_cam_scale
+        cimg = cv2.resize(cimg, (int(cimg.shape[1] * sc), int(cimg.shape[0] * sc)), interpolation=cv2.INTER_LINEAR)
+        h, w = cimg.shape[:2]
+        b, m = 4, 16
+        y0, x0 = img.shape[0] - h - b - m, img.shape[1] - w - b - m
+        if y0 > 0 and x0 > 0:
+            img[y0 - b:y0 + h + b, x0 - b:x0 + w + b] = (255, 204, 0)
+            img[y0:y0 + h, x0:x0 + w] = cimg
+            for col, th in (((0, 0, 0), 4), ((255, 255, 255), 1)):
+                cv2.putText(img, "head camera (D435i, 424x240)", (x0, y0 - b - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                            col, th + 1, cv2.LINE_AA)
+    if PADS:
+        _tactile_panel(img)
+    r_mm = float(env._apple_radius[0]) * 1000
+    cap = f"apple radius {r_mm:.0f} mm ({'small' if r_mm < 39 else 'big'})   {NAMES[int(st[0])]}"
+    if deposited[0]:
+        cap += "   DEPOSITED"
+    elif outcome[0]:
+        cap += f"   {outcome[0]}"
+    elif S_RETURN <= int(st[0]) <= S_DONE:
+        cap += "   PULLED: the apple is in the hand"
+    lines = [cap]
+    q_ = ep_info[0].get("aim_q")
+    if q_ is not None:
+        lines.append(f"P(reach) from the aim map: {q_:.2f}   (waist {ep_info[0].get('aim_yaw_deg', 0):+.0f} deg)")
+    if not math.isnan(reach_err_v):
+        lines.append(f"reach end: pocket to goal {reach_err_v * 100:.1f} cm")
+    if rg_n[0]:
+        lines.append(f"regrasps: {rg_n[0]}")
+    for k, ln in enumerate(lines):
+        for col, th in (((0, 0, 0), 5), ((255, 255, 255), 2)):
+            cv2.putText(img, ln, (24, 48 + 44 * k), cv2.FONT_HERSHEY_SIMPLEX, 1.0 if k == 0 else 0.85, col, th,
+                        cv2.LINE_AA)
+    return img
+
 
 torch.manual_seed(args.seed)
 obs, _ = env.reset()
@@ -1204,7 +1609,7 @@ while app.is_running():
         if video is not None and step % video_every == 0:
             frame = env.render()
             if frame is not None:
-                video.append_data(frame)
+                video.append_data(overlay(frame) if OVERLAY else frame)
 
         if args.diag:
             qd = robot.data.joint_vel[:, arm_ids].abs().amax(-1)
@@ -1293,8 +1698,28 @@ while app.is_running():
                 # every finger on: each joint ramps to its touch angle + the preload, and stays (a fixed squeeze)
                 pre = holding & (wrap_ph == 2).all(dim=1)
                 for k in _WJ.values():
-                    tgt = sync_qt[:, k] + args.sync_preload * _dir[k]
+                    tgt = sync_qt[:, k] + (args.sync_preload + (tip_x if k == _WJ["thumb_2"] else 0.0)) * _dir[k] \
+                        + curl_off[:, k] * _dir[k]
+                    if k == _WJ["thumb_2"] and args.thumb_tip_min is not None:
+                        tgt = torch.where((tgt - args.thumb_tip_min) * _dir[k] < 0, torch.full_like(tgt, args.thumb_tip_min), tgt)
                     h_new[:, k] = torch.where(pre, h_cmd[:, k] + (tgt - h_cmd[:, k]).clamp(-stp, stp), h_new[:, k])
+                if args.curl and bool(curl_on.any()):
+                    # CURL-IN: the proximal joints curl on (rate limited) until they stall; the other joints keep
+                    # at least their preload lag on the measured angle, so the tips follow the apple inward
+                    lead = (h_cmd - qh) * _dir
+                    for n, k in _WJ.items():
+                        if n in args.curl_joints:
+                            stall = curl_on & (lead[:, k] > curl_lead0[:, k] + 0.8 * args.curl_stall)
+                            curl_stop[:, k] |= stall | (curl_off[:, k] >= args.curl_max)
+                            adv = curl_on & ~curl_stop[:, k]
+                            curl_off[:, k] = torch.where(adv, (curl_off[:, k] + args.curl_speed * dt).clamp(max=args.curl_max),
+                                                         curl_off[:, k])
+                        else:
+                            base_c = sync_qt[:, k] * _dir[k] + args.sync_preload + (tip_x if k == _WJ["thumb_2"] else 0.0)
+                            need = qh[:, k] * _dir[k] + args.sync_preload - base_c
+                            curl_off[:, k] = torch.where(curl_on, torch.maximum(curl_off[:, k], need), curl_off[:, k])
+                            ran = (qh[:, k] - curl_q0[:, k]) * _dir[k] > args.curl_tip_max
+                            curl_lost |= curl_on & ran
             for g, (name, b, tp) in enumerate(_WF if not SYNC else []):
                 kb, kt = _WJ[b], _WJ[tp]
                 ph = wrap_ph[:, g]
@@ -1340,11 +1765,22 @@ while app.is_running():
             hi_q = torch.maximum(H_OPEN, _goal + _dir * args.squeeze)
             h_new = torch.maximum(torch.minimum(h_new, hi_q), lo_q)
             # compliance cap from the encoders: at most wrap_max_lag past the measured angle, closing side only
+            _lag_cap = torch.full_like(h_new, args.wrap_max_lag)
+            if SYNC:                                            # the thumb tip may lag as far as its deeper target
+                _kt = _WJ["thumb_2"]
+                _need = tip_x.clone()
+                if args.thumb_tip_min is not None:
+                    _need = torch.maximum(_need, torch.where(sync_jd[:, _kt], ((args.thumb_tip_min - sync_qt[:, _kt]) * _dir[_kt]
+                                                                               - args.sync_preload).clamp(min=0.0), 0.0))
+                _lag_cap[:, _kt] += _need
+                if args.curl:                                   # (curl) room for the stall signal over the start lag
+                    for _n in args.curl_joints:
+                        _lag_cap[:, _WJ[_n]] += args.curl_stall * (curl_off[:, _WJ[_n]] > 0).float()
             lead = (h_new - qh) * _dir
-            h_new = torch.where((lead > args.wrap_max_lag) & (_gmask.sum(0) > 0), qh + _dir * args.wrap_max_lag, h_new)
+            h_new = torch.where((lead > _lag_cap) & (_gmask.sum(0) > 0), qh + _dir * _lag_cap, h_new)
             h_cmd = torch.where(holding.unsqueeze(-1), h_new, h_cmd)
             # a finger pressing at the cap (a joint >= 90% of the max lag behind) has its squeeze
-            press_g = ((((h_cmd - qh) * _dir >= 0.9 * args.wrap_max_lag) & (_gmask.sum(0) > 0)).float() @ _gmask.T) > 0
+            press_g = ((((h_cmd - qh) * _dir >= 0.9 * _lag_cap) & (_gmask.sum(0) > 0)).float() @ _gmask.T) > 0
         elif bool(holding.any()):
             if PADS:
                 ff = ff_pad = pad_groups(pad_forces())             # the group close on the realistic pads
@@ -1435,7 +1871,7 @@ while app.is_running():
                 path[i].append((q_cmd[i].clone(), pk[i].clone()))
                 if args.track and legs[i][leg[i]][0].startswith("apple"):
                     a_now = aim_point(i)                       # the goal follows the detections
-                    P.target[i] = a_now
+                    P.target[i] = a_now + args.goal_deep * P.normal[i]
                     apple_goal[i] = a_now
                 ev = legs_step(i, d, ang)
                 if ev is not None and args.reaim and not reaimed[i] and bool(T().target_stem.active[i]) \
@@ -1445,7 +1881,7 @@ while app.is_running():
                     a_now = aim_point(i)
                     note(i, f"RE-AIM: the apple is {float(fruit_to_pocket()[i]) * 100:.1f} cm from the pocket ({ev})")
                     g = legs[i][-1]
-                    start_legs(i, [("apple again", a_now.clone(), g[2], g[3], False, False, False)])
+                    start_legs(i, [("apple again", a_now + args.goal_deep * g[2], g[2], g[3], False, False, False)])
                     t_leg[i] = WAYPOINT_TIMEOUT - REAIM_S
                     apple_goal[i] = a_now.clone()
                     ev = None
@@ -1463,6 +1899,8 @@ while app.is_running():
                                           appr_end_cm=round(float((apple.data.root_pos_w[i] - appr_a0[i]).norm()) * 100, 2))
                         _vt0[i] = None
                     err = float((pk[i] - apple_goal[i]).norm())
+                    if i == 0:
+                        reach_err_v = err
                     back = tw[i]["back"]
                     tw[i] = dict(back=back)
                     if err > GRASP_MAX_ERR:
@@ -1535,21 +1973,34 @@ while app.is_running():
                         use_policy_hand[i] = False
                 else:
                     if not bool(holding[i]):
-                        h_cmd[i] = H_CUP
+                        keep = rg_keep[i]
+                        rg_keep[i] = False
+                        if not keep:
+                            h_cmd[i] = H_CUP
                         holding[i] = True                       # the fingers close / regulate (above)
                         if WRAP:
                             wrap_ph[i] = 0
                         if SYNC:
-                            _rng = np.random.default_rng((args.seed, i, step))
-                            r_hat = float(env._apple_radius[i]) + float(_rng.uniform(-args.sync_r_noise, args.sync_r_noise))
+                            if rhat[i] is None:
+                                _rng = np.random.default_rng((args.seed, i, step))
+                                rhat[i] = float(env._apple_radius[i]) + float(_rng.uniform(-args.sync_r_noise, args.sync_r_noise))
+                            r_hat = rhat[i]
                             sync_t[i] = 0.0
                             sync_jd[i] = False
                             sync_qt[i] = 0.0
-                            sync_q0[i] = H_CUP
+                            curl_on[i] = False
+                            curl_off[i] = 0.0
+                            curl_stop[i] = False
+                            curl_lost[i] = False
+                            cphase[i] = None
+                            sync_q0[i] = h_cmd[i].clone()
                             q1 = pocket_pose(r_hat)
                             for _k in _WJ.values():
                                 q1[_k] = q1[_k] + args.sync_over * _dir[_k]
+                            tip_x[i] = args.thumb_tip_extra if (args.thumb_tip_small_r <= 0 or r_hat < args.thumb_tip_small_r) else 0.0
+                            q1[_WJ["thumb_2"]] += float(tip_x[i]) * _dir[_WJ["thumb_2"]]
                             sync_q1[i] = q1
+                            ep_info[i]["apple_r_mm"] = round(float(env._apple_radius[i]) * 1000, 1)
                     full = torch.stack([(((h_cmd[i] - _goal) * _dir >= 0) | (_gmask[g] == 0)).all() for g in range(3)])
                     if WRAP:
                         sc_stopped[i] |= (wrap_ph[i] == 2) & ((ff_pad[i] >= 0.8 * args.hold_n) | full | press_g[i] | SYNC)
@@ -1557,13 +2008,79 @@ while app.is_running():
                         sc_stopped[i] |= (ff[i] >= 0.8 * args.hold_n) | full
                     if bool(sc_stopped[i].all()) and math.isnan(float(t_closed[i])):
                         t_closed[i] = t
-                    if not math.isnan(float(t_closed[i])) and t - float(t_closed[i]) >= CLOSE_HOLD_S:
+                    if cphase[i] is not None:
+                        C_ = cphase[i]
+                        if C_["phase"] == "curl":
+                            palm_n = float(pads[i, 6:9].sum())
+                            prox = [_WJ[n] for n in args.curl_joints]
+                            why = ("palm pads" if palm_n > args.curl_palm_n else "tip ran free" if bool(curl_lost[i])
+                                   else "all stalled/max" if bool(curl_stop[i, prox].all()) else
+                                   "time" if t - C_["t0"] > args.curl_max / args.curl_speed + 1.0 else None)
+                            if why is not None:
+                                curl_on[i] = False
+                                C_.update(phase="hold", t1=t, why=why, palm_n=palm_n)
+                        elif t - C_["t1"] >= 0.3:
+                            o1 = true_off_palm(i)
+                            qh_ = robot.data.joint_pos[i, hand._joint_ids]
+                            dq = {n: round(float((qh_[k] - curl_q0[i, k]) * _dir[k]), 3) for n, k in _WJ.items()}
+                            stl = "".join(n[0].upper() if bool(curl_stop[i, _WJ[n]]) and float(curl_off[i, _WJ[n]]) < args.curl_max - 1e-3
+                                          else n[0] for n in args.curl_joints)
+                            ep_info[i].update(curl_why=C_["why"], curl_palm_n=round(C_["palm_n"], 2),
+                                              curl_y0_cm=round(float(C_["o0"][1]) * 100, 2), curl_y1_cm=round(float(o1[1]) * 100, 2),
+                                              curl_x0_cm=round(float(C_["o0"][0]) * 100, 2), curl_x1_cm=round(float(o1[0]) * 100, 2),
+                                              curl_z1_cm=round(float(o1[2]) * 100, 2), curl_stalled=stl,
+                                              curl_dq=" ".join(f"{n}:{v:+.2f}" for n, v in dq.items()))
+                            note(i, f"CURL-IN over ({C_['why']}, palm pads {C_['palm_n']:.1f} N, stalled {stl}): sim truth "
+                                    f"centre - pocket palm frame {np.round(C_['o0'] * 100, 1).tolist()} -> "
+                                    f"{np.round(o1 * 100, 1).tolist()} cm; joint travel {dq} {where(i)}")
+                            cphase[i] = None
+                            ep_info[i]["regrasps"] = rg_n[i]
+                            weaken_target(i)
+                            done = True
+                    elif not math.isnan(float(t_closed[i])) and t - float(t_closed[i]) >= CLOSE_HOLD_S:
                         note(i, f"scripted close done {where(i)}" + (
                             f"; pads thumb/index/middle {np.round(ff_pad[i].cpu().numpy(), 1).tolist()} N, phases "
                             f"{wrap_ph[i].tolist()}, q {np.round(robot.data.joint_pos[i, hand._joint_ids].cpu().numpy(), 2).tolist()}"
                             if WRAP else ""))
-                        weaken_target(i)
-                        done = True
+                        if WRAP:
+                            _qf = robot.data.joint_pos[i, hand._joint_ids]
+                            ep_info[i].update(close_q_t1=round(float(_qf[_WJ["thumb_1"]]), 3),
+                                              close_q_t2=round(float(_qf[_WJ["thumb_2"]]), 3),
+                                              close_q_i1=round(float(_qf[_WJ["index_1"]]), 3),
+                                              close_pad_t1=round(float(pads[i, _TX["thumb_1"]]), 2),
+                                              close_pad_t2=round(float(pads[i, _TX["thumb_2"]]), 2),
+                                              close_off_cm=round(float(fruit_to_pocket()[i]) * 100, 2))
+                        dec = grasp_fit(i) if (SYNC and HAND_PTS is not None) else None
+                        if dec is not None:
+                            k_ = "fit0" if rg_n[i] == 0 else f"fit{rg_n[i]}"
+                            ep_info[i].update({f"{k_}_err_mm": round(dec["err_true"] * 1000, 1),
+                                               f"{k_}_off_cm": round(dec["e_norm"] * 100, 2),
+                                               f"{k_}_true_off_cm": round(dec["true_off"] * 100, 2),
+                                               f"{k_}_blocked": dec["blocked_s"]})
+                            note(i, f"FIT (joint angles): blocked {dec['blocked_s']}, centre - pocket "
+                                    f"{np.round(dec['e_palm'] * 100, 1).tolist()} cm palm frame (|{dec['e_norm'] * 100:.1f}|), "
+                                    f"lag {np.round(dec['lag'], 2).tolist()}; sim truth: centre - pocket "
+                                    f"{dec['true_off'] * 100:.1f} cm, fit error {dec['err_true'] * 1000:.1f} mm")
+                        if dec is not None and rg_n[i] < args.regrasp and float(fruit_to_pocket()[i]) <= LEAVE \
+                                and (dec["free_any"] or dec["corr_norm"] > args.regrasp_tol):
+                            start_regrasp(i, dec)
+                        elif args.push_in > 0 and SYNC and push_n[i] < 1 and float(fruit_to_pocket()[i]) <= LEAVE \
+                                and float(pads[i, 6:9].sum()) <= args.curl_palm_n:
+                            start_push(i, float(pads[i, 6:9].sum()))
+                        elif args.curl and SYNC and float(fruit_to_pocket()[i]) <= LEAVE:
+                            qh_ = robot.data.joint_pos[i, hand._joint_ids]
+                            curl_q0[i] = qh_
+                            curl_lead0[i] = (h_cmd[i] - qh_) * _dir
+                            curl_stop[i] = False
+                            curl_lost[i] = False
+                            curl_on[i] = True
+                            cphase[i] = dict(phase="curl", t0=t, o0=true_off_palm(i))
+                            note(i, f"CURL-IN: proximal {args.curl_joints} curl on, start lag "
+                                    f"{np.round(curl_lead0[i].cpu().numpy(), 2).tolist()}")
+                        else:
+                            ep_info[i]["regrasps"] = rg_n[i]
+                            weaken_target(i)
+                            done = True
                 if done:
                     if args.grasp == "policy":
                         weaken_target(i)
@@ -1588,6 +2105,41 @@ while app.is_running():
                             start_detach(i)
                             note(i, f"DETACH {where(i)}")
                             go(i, S_DETACH)
+            elif s == S_REGRASP:
+                R_ = rg[i]
+                if R_["phase"] == "open":
+                    f_ = float(hv.smoothstep(torch.tensor(min(t / 0.3, 1.0))))
+                    h_cmd[i] = R_["h0"] + (R_["h1"] - R_["h0"]) * f_
+                    if t >= 0.4:
+                        R_.update(phase="move", it=0, t0=t, q0=q_cmd[i].clone(), q1=regrasp_step(i))
+                elif R_["phase"] == "move":
+                    f_ = float(hv.smoothstep(torch.tensor(min((t - R_["t0"]) / args.regrasp_move_s, 1.0))))
+                    q_cmd[i] = R_["q0"] + (R_["q1"] - R_["q0"]) * f_
+                    _seated = R_.get("push") and float(pad_forces()[i, 6:9].sum()) > args.curl_palm_n
+                    if _seated:
+                        q_cmd[i] = robot.data.joint_pos[i, arm_ids].clone()      # stop where the arm is
+                        R_["it"] = 9
+                    if _seated or t - R_["t0"] >= args.regrasp_move_s + 0.25:
+                        err_ = float((R_["palm_t"] - robot.data.body_pos_w[i, palm_id]).norm())
+                        if err_ > 0.003 and R_["it"] < 2 and not _seated:
+                            R_.update(it=R_["it"] + 1, t0=t, q0=q_cmd[i].clone(), q1=regrasp_step(i))
+                        else:
+                            if R_.get("push"):
+                                y1_ = true_off_palm(i)
+                                ep_info[i].update(push_seated=int(bool(_seated)), push_y0_cm=round(float(R_["y0"][1]) * 100, 2),
+                                                  push_y1_cm=round(float(y1_[1]) * 100, 2))
+                                note(i, f"PUSH-IN over ({'palm pads read' if _seated else 'full length'}, {err_ * 1000:.1f} mm "
+                                        f"to the target): sim truth centre - pocket {np.round(R_['y0'] * 100, 1).tolist()} -> "
+                                        f"{np.round(y1_ * 100, 1).tolist()} cm; close again {where(i)}")
+                            else:
+                                note(i, f"REGRASP {rg_n[i]}: the pocket moved, {err_ * 1000:.1f} mm left after "
+                                        f"{R_['it'] + 1} Jacobian step(s); close again {where(i)}")
+                            rg_keep[i] = True
+                            grip_since[i] = float("nan")
+                            held_since[i] = float("nan")
+                            sc_stopped[i] = False
+                            t_closed[i] = float("nan")
+                            go(i, S_GRASP)
             elif s == S_JTWIST:
                 r = roll[i]
                 q_cmd[i, r["k"]] = r["q0"] + r["dq"] * float(hv.smoothstep(torch.tensor(min(t / r["T"], 1.0))))
@@ -1760,6 +2312,10 @@ while app.is_running():
             wall0 = time.time()
             print(f"t={sim_t:6.1f}s  x{rtf:.2f} real time  deposited {n_deposits}/{N}  {dict(cnt)}", flush=True)
 
+        if args.stop_after_pull and t_all_done is None and all(
+                bool(outcome[i]) or int(st[i]) in (S_RETURN, S_CHECK, S_TO_HOME, S_DONE) or deposited[i] for i in range(N)):
+            t_all_done = sim_t
+            print(f"[harvest sim] every env past the pull at {sim_t:.1f} s (--stop_after_pull)", flush=True)
         if (args.one_try or all(deposited)) and bool((st == S_DONE).all()) and t_all_done is None:
             t_all_done = sim_t
             print(f"[harvest sim] every env done at {sim_t:.1f} s, deposited {n_deposits}/{N}", flush=True)
@@ -1783,7 +2339,10 @@ if args.csv:
     keys = ["seed", "env", "yaw_deg", "x_sh", "y_sh", "z_sh", "dist_sh", "seen", "aim_yaw_deg", "aim_heading_deg",
             "aim_tilt_deg", "aim_q", "roll_deg0", "roll_deg1", "roll_s", "roll_broke", "roll_broke_deg",
             "roll_broke_s", "roll_deg2", "roll_room_deg", "roll_axis_dot", "deposited", "outcome",
-            "appr_frames", "appr_det", "appr_occl", "appr_out", "appr_push_cm", "appr_push_stage_cm", "appr_end_cm", "ready_push_cm"]
+            "appr_frames", "appr_det", "appr_occl", "appr_out", "appr_push_cm", "appr_push_stage_cm", "appr_end_cm", "ready_push_cm",
+            "apple_r_mm", "close_q_t1", "close_q_t2", "close_q_i1", "close_pad_t1", "close_pad_t2", "close_off_cm",
+            "regrasps", "push_seated", "push_y0_cm", "push_y1_cm", "curl_why", "curl_palm_n", "curl_y0_cm", "curl_y1_cm",
+            "curl_x0_cm", "curl_x1_cm", "curl_z1_cm", "curl_stalled", "curl_dq"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
     with open(args.csv, "a", newline="") as fh:
         wr = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         if new_file:
