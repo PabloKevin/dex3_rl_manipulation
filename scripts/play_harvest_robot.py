@@ -272,6 +272,16 @@ p.add_argument("--regrasp_max_m", type=float, default=0.03, help="(regrasp) the 
 p.add_argument("--block_lag", type=float, default=0.08,
                help="(fit) a joint this far (rad) behind its closing command, not at its joint limit, is blocked by "
                     "the fruit (encoders only)")
+p.add_argument("--robot_twist", type=int, default=1,
+               help="1: before the pull, the ROBOT's twist (toy_harvest.ToyHarvest.twist: 45 deg about the palm normal "
+                    "through the pocket, else 25, the direction with the most joint room, DLS on the URDF, body-checked, "
+                    "quintic at 0.8 rad/s, hold 0.2 s, back), served by scripts/robot_moves_server.py (robot python)")
+p.add_argument("--body_check", type=int, default=1,
+               help="1: every Jacobian move (regrasp, push-in) is checked against the robot's body cover first "
+                    "(g1_fruits_picker body_collision via scripts/robot_moves_server.py); a colliding step is halved, "
+                    "twice, then skipped")
+p.add_argument("--move_vmax", type=float, default=0.6,
+               help="peak joint speed of the scripted Jacobian moves and the pull, rad/s (the robot's moves.speed_rad_s)")
 p.add_argument("--goal_deep", type=float, default=0.0,
                help="the reach's apple goal this far (m) PAST the detected apple along the approach normal: the "
                     "apple starts closer to the palm (2026-12-16: good grasps sat 1.2 cm out of the pocket, failures 2-4 cm)")
@@ -633,8 +643,9 @@ def basket_drop(i):
  S_WAIST_DEP, S_TO_DEP, S_DEPOSIT, S_RELEASE, S_BACK, S_DEP_HOME, S_WAIST_BACK, S_FAILHOME, S_DONE, S_ROLL, S_JTWIST) = range(21)
 NAMES = ["start", "to_ready", "approach", "pregrasp", "grasp", "twist", "detach", "return", "check", "to_home",
          "waist_dep", "to_dep", "deposit", "release", "back", "dep_home", "waist_back", "fail_home", "done", "roll", "jtwist",
-         "regrasp"]
+         "regrasp", "rtwist"]
 S_REGRASP = 21
+S_RTWIST = 22
 
 st = torch.full((N,), S_START, dtype=torch.long, device=dev)
 t_st = torch.zeros(N, device=dev)
@@ -908,8 +919,10 @@ def start_detach(i):
         far = (away >= DETACH["pull_m"]).nonzero(as_tuple=True)[0]
         k = int(far[0]) + 1 if len(far) else len(qs)
         k = max(2, k)
-    L = float(dist[k - 1]) if k - 1 < len(dist) else float(dist[-1])
-    Tm = max(1.0, 1.875 * max(L, 0.02) / DETACH["pull_speed_m_s"])
+    # the time from the STRAIGHT pocket travel (2026-12-17: the recorded PATH length -- the policy's jitter, the
+    # staging detour -- made 12 cm pulls last 6-26 s instead of ~3)
+    L = float((ps[k - 1] - pocket_now()[0][i]).norm())
+    Tm = max(1.0, 1.875 * max(L, 0.02) / DETACH["pull_speed_m_s"], move_time(q_cmd[i], qs[k - 1]))
     # ONE smooth joint move to the pose 8 cm back along the approach (replaying the recorded path replayed the
     # policy's jitter too: 1.6 rad/s joint speed on a 0.75 rad/s pull)
     detach_path[i] = (q_cmd[i].clone(), qs[k - 1].clone(), Tm)
@@ -1232,6 +1245,110 @@ def start_push(i, palm_n):
                  palm_q=robot.data.body_quat_w[i, palm_id].clone())
     note(i, f"PUSH-IN: palm pads {palm_n:.1f} N (not seated): loosen, palm {args.push_in * 100:.1f} cm along its normal")
     go(i, S_REGRASP)
+
+
+class RobotMoves:
+    """scripts/robot_moves_server.py in the robot python: the robot's twist plan, joint-path timing, body cover."""
+    PY = os.path.expanduser("~/miniconda3/envs/g1_dex3_sim2real/bin/python")
+
+    def __init__(self):
+        import subprocess
+        self.p = subprocess.Popen([self.PY, os.path.join(REPO, "scripts", "robot_moves_server.py")],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        hello = json.loads(self.p.stdout.readline())
+        assert hello.get("ready"), hello
+        self.dt = float(hello["dt"])
+        _ro = ["shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll", "wrist_pitch", "wrist_yaw"]
+        self.arm_idx = [arm_names.index(f"right_{n}_joint") for n in _ro]            # robot order <- sim order
+        _dx = ["thumb_0", "thumb_1", "thumb_2", "index_0", "index_1", "middle_0", "middle_1"]
+        self.hand_idx = [hand_names.index(f"right_hand_{n}_joint") for n in _dx]
+
+    def ask(self, **m):
+        self.p.stdin.write(json.dumps(m) + "\n")
+        out = json.loads(self.p.stdout.readline())
+        if "error" in out:
+            raise RuntimeError(f"robot_moves_server: {out['error']}")
+        return out
+
+    def to_robot(self, q):
+        return [float(q[k]) for k in self.arm_idx]
+
+    def to_sim(self, qr):
+        q = torch.zeros(len(arm_names), device=dev)
+        for j, k in enumerate(self.arm_idx):
+            q[k] = float(qr[j])
+        return q
+
+    def ctx(self, i):
+        hq = robot.data.joint_pos[i, hand._joint_ids]
+        return dict(waist=[float(robot.data.joint_pos[i, wj]), 0.0, 0.0], hand=[float(hq[k]) for k in self.hand_idx])
+
+    def path_ok(self, i, q0, q1):
+        tr = self.ask(op="traj", points=[self.to_robot(q0), self.to_robot(q1)], vmax=args.move_vmax)["traj"]
+        return self.ask(op="check", traj=tr, **self.ctx(i))
+
+
+RM = None
+
+
+def robot_moves():
+    global RM
+    if RM is None:
+        RM = RobotMoves()
+    return RM
+
+
+def move_time(q0, q1, t_min=0.5, vmax=None):
+    """quintic move time: peak joint speed (1.875 D / T) <= vmax and peak acceleration (5.77 D / T^2) <= 8 rad/s^2"""
+    D = float((q1 - q0).abs().max())
+    return max(t_min, 1.875 * D / (vmax or args.move_vmax), math.sqrt(5.774 * D / 8.0))
+
+
+def checked_step(i, q1):
+    """a Jacobian target q1 from q_cmd: the robot's body cover along the straight joint path; halved twice, then
+    None (skip)."""
+    if not args.body_check:
+        return q1, None
+    q0 = q_cmd[i].clone()
+    for k in range(3):
+        c = robot_moves().path_ok(i, q0, q1)
+        if c["ok"]:
+            return q1, (k, c["worst"])
+        note(i, f"  body check: the Jacobian step {'collides' if k == 0 else 'still collides'} (body cover worst "
+                f"{c['worst'] * 100:+.1f} cm): {'halved' if k < 2 else 'skipped'}")
+        q1 = q0 + 0.5 * (q1 - q0)
+    ep_info[i]["body_skips"] = ep_info[i].get("body_skips", 0) + 1
+    return None, None
+
+
+def start_rtwist(i):
+    """the ROBOT's twist (robot_moves_server: ToyHarvest.twist's plan) -> S_RTWIST, or straight to the pull"""
+    RMv = robot_moves()
+    q0 = q_cmd[i].clone()
+    r = RMv.ask(op="twist", q0=RMv.to_robot(q0), **RMv.ctx(i))
+    if r["pts"] is None:
+        note(i, f"TWIST skipped ({r['why']}): DETACH {where(i)}")
+        ep_info[i]["twist_deg"] = 0
+        start_detach(i)
+        go(i, S_DETACH)
+        return
+    q0r = RMv.to_robot(q0)
+    Tw = HC["twist"]
+    out = RMv.ask(op="traj", points=[q0r] + r["pts"], vmax=float(Tw.get("speed_rad_s", 0.8)))["traj"]
+    back = RMv.ask(op="traj", points=[r["pts"][-1]] + list(reversed(r["pts"][:-1])) + [q0r],
+                   vmax=float(Tw.get("speed_rad_s", 0.8)))["traj"]
+    rt[i] = dict(out=torch.stack([RMv.to_sim(q) for q in out]), back=torch.stack([RMv.to_sim(q) for q in back]),
+                 hold=float(Tw.get("hold_s", 0.2)), dt=RMv.dt, deg=r["deg"], q0=q0, broke=None)
+    ep_info[i]["twist_deg"] = r["deg"]
+    _P = torch.stack([RMv.to_sim(q) for q in [q0r] + r["pts"]])
+    ep_info[i]["twist_s"] = round(len(out) * RMv.dt, 2)
+    ep_info[i]["twist_joint_rad"] = round(float((_P[1:] - _P[:-1]).abs().sum(0).max()), 2)
+    note(i, f"TWIST {r['deg']:+.0f} deg about the palm normal (the robot's plan; body cover worst "
+            f"{r.get('worst', float('nan')) * 100:+.1f} cm), {len(out) * RMv.dt:.1f} s + hold + back {where(i)}")
+    go(i, S_RTWIST)
+
+
+rt = [None] * N
 
 
 def regrasp_step(i):
@@ -2092,7 +2209,9 @@ while app.is_running():
                         back = tw[i]["back"]
                         if args.grip_kp > 0:
                             kp_goal[i] = args.grip_kp
-                        if TWIST["deg"] > 0:
+                        if args.robot_twist:
+                            start_rtwist(i)
+                        elif TWIST["deg"] > 0:
                             start_twist(i)
                             tw[i]["back"] = back
                             note(i, f"TWIST {TWIST['deg']:.0f} deg about the palm normal")
@@ -2105,24 +2224,67 @@ while app.is_running():
                             start_detach(i)
                             note(i, f"DETACH {where(i)}")
                             go(i, S_DETACH)
+            elif s == S_RTWIST:
+                W_ = rt[i]
+                n_out, n_back = len(W_["out"]), len(W_["back"])
+                T1 = n_out * W_["dt"]
+                T2 = T1 + W_["hold"]
+                if t < T1:
+                    q_cmd[i] = W_["out"][min(int(t / W_["dt"]), n_out - 1)]
+                elif t < T2:
+                    q_cmd[i] = W_["out"][-1]
+                else:
+                    q_cmd[i] = W_["back"][min(int((t - T2) / W_["dt"]), n_back - 1)]
+                if W_["broke"] is None and bool(T().target_stem.broken[i]):
+                    W_["broke"] = round(float(t), 2)
+                    ep_info[i]["twist_broke_s"] = W_["broke"]
+                    note(i, f"  stem BROKE in the twist ({t:.1f} s in) {where(i)}")
+                if float(fruit_to_pocket()[i]) > LEAVE:
+                    fail(i, "the apple slipped out during the twist")
+                    start_legs(i, tw[i]["back"])
+                    go(i, S_RETURN)
+                elif t >= T2 + n_back * W_["dt"] + 0.1:
+                    q_cmd[i] = W_["q0"]
+                    note(i, f"  twist over: DETACH {where(i)}")
+                    start_detach(i)
+                    go(i, S_DETACH)
             elif s == S_REGRASP:
                 R_ = rg[i]
                 if R_["phase"] == "open":
                     f_ = float(hv.smoothstep(torch.tensor(min(t / 0.3, 1.0))))
                     h_cmd[i] = R_["h0"] + (R_["h1"] - R_["h0"]) * f_
                     if t >= 0.4:
-                        R_.update(phase="move", it=0, t0=t, q0=q_cmd[i].clone(), q1=regrasp_step(i))
+                        q1_, _ = checked_step(i, regrasp_step(i))
+                        if q1_ is None:
+                            q1_ = q_cmd[i].clone()
+                        R_.update(phase="move", it=0, t0=t, q0=q_cmd[i].clone(), q1=q1_,
+                                  T=move_time(q_cmd[i], q1_, args.regrasp_move_s), stop=None)
                 elif R_["phase"] == "move":
-                    f_ = float(hv.smoothstep(torch.tensor(min((t - R_["t0"]) / args.regrasp_move_s, 1.0))))
+                    _seated = False
+                    if R_["stop"] is None:
+                        u_ = min((t - R_["t0"]) / R_["T"], 1.0)
+                        f_ = float(hv.smoothstep(torch.tensor(u_)))
+                        if R_.get("push") and u_ < 1.0 and float(pad_forces()[i, 6:9].sum()) > args.curl_palm_n:
+                            # the palm pads read: a smooth stop (0.12 s; speed -> 0 with zero end acceleration,
+                            # g(x) = x - x^3 + x^4 / 2 -- no velocity jump, the path runs on fdot * tau / 2)
+                            fd_ = 30.0 * u_ * u_ * (1.0 - u_) ** 2 / R_["T"]
+                            R_["stop"] = (t, f_, fd_, 0.12)
+                    if R_["stop"] is not None:
+                        ts_, fs_, fd_, tau_ = R_["stop"]
+                        x_ = min((t - ts_) / tau_, 1.0)
+                        f_ = fs_ + fd_ * tau_ * (x_ - x_ ** 3 + 0.5 * x_ ** 4)
+                        _seated = x_ >= 1.0
+                        if _seated:
+                            R_["it"] = 9
                     q_cmd[i] = R_["q0"] + (R_["q1"] - R_["q0"]) * f_
-                    _seated = R_.get("push") and float(pad_forces()[i, 6:9].sum()) > args.curl_palm_n
-                    if _seated:
-                        q_cmd[i] = robot.data.joint_pos[i, arm_ids].clone()      # stop where the arm is
-                        R_["it"] = 9
-                    if _seated or t - R_["t0"] >= args.regrasp_move_s + 0.25:
+                    if _seated or (R_["stop"] is None and t - R_["t0"] >= R_["T"] + 0.25):
                         err_ = float((R_["palm_t"] - robot.data.body_pos_w[i, palm_id]).norm())
+                        q1_ = None
                         if err_ > 0.003 and R_["it"] < 2 and not _seated:
-                            R_.update(it=R_["it"] + 1, t0=t, q0=q_cmd[i].clone(), q1=regrasp_step(i))
+                            q1_, _ = checked_step(i, regrasp_step(i))
+                        if q1_ is not None:
+                            R_.update(it=R_["it"] + 1, t0=t, q0=q_cmd[i].clone(), q1=q1_,
+                                      T=move_time(q_cmd[i], q1_, args.regrasp_move_s), stop=None)
                         else:
                             if R_.get("push"):
                                 y1_ = true_off_palm(i)
@@ -2341,7 +2503,7 @@ if args.csv:
             "roll_broke_s", "roll_deg2", "roll_room_deg", "roll_axis_dot", "deposited", "outcome",
             "appr_frames", "appr_det", "appr_occl", "appr_out", "appr_push_cm", "appr_push_stage_cm", "appr_end_cm", "ready_push_cm",
             "apple_r_mm", "close_q_t1", "close_q_t2", "close_q_i1", "close_pad_t1", "close_pad_t2", "close_off_cm",
-            "regrasps", "push_seated", "push_y0_cm", "push_y1_cm", "curl_why", "curl_palm_n", "curl_y0_cm", "curl_y1_cm",
+            "regrasps", "twist_deg", "twist_s", "twist_joint_rad", "twist_broke_s", "body_skips", "push_seated", "push_y0_cm", "push_y1_cm", "curl_why", "curl_palm_n", "curl_y0_cm", "curl_y1_cm",
             "curl_x0_cm", "curl_x1_cm", "curl_z1_cm", "curl_stalled", "curl_dq"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
     with open(args.csv, "a", newline="") as fh:
         wr = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
