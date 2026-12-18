@@ -23,6 +23,9 @@ import torch
 
 CENTER_XY = (-0.05, -0.50)        # basket axis, env-local
 STAND_SIZE = (0.36, 0.36, 0.58)   # box under the basket (x, y, z)
+STAND_STYLE = "box"               # "box" (solid) or "table" (thin top on four legs)
+TABLE_TOP = 0.03
+TABLE_LEG_R = 0.02
 INNER_RADIUS = 0.14
 DEPTH = 0.22                      # floor to rim
 FLOOR_THICKNESS = 0.01
@@ -51,10 +54,25 @@ def add_to_scene(scene_cfg) -> None:
     def yaw_quat(a):
         return (math.cos(a / 2), 0.0, 0.0, math.sin(a / 2))
 
-    setattr(scene_cfg, "basket_stand", AssetBaseCfg(
-        prim_path="{ENV_REGEX_NS}/BasketStand",
-        spawn=sim_utils.CuboidCfg(size=STAND_SIZE, collision_props=coll, visual_material=grey),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(cx, cy, STAND_SIZE[2] / 2))))
+    if STAND_STYLE == "table":
+        # a small table: a thin top on four round legs (the robot's feet stay visible behind it)
+        sx, sy, h = STAND_SIZE
+        setattr(scene_cfg, "basket_stand", AssetBaseCfg(
+            prim_path="{ENV_REGEX_NS}/BasketStand",
+            spawn=sim_utils.CuboidCfg(size=(sx, sy, TABLE_TOP), collision_props=coll, visual_material=wood),
+            init_state=AssetBaseCfg.InitialStateCfg(pos=(cx, cy, h - TABLE_TOP / 2))))
+        for k, (ex, ey) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+            setattr(scene_cfg, f"basket_leg_{k}", AssetBaseCfg(
+                prim_path=f"{{ENV_REGEX_NS}}/BasketLeg{k}",
+                spawn=sim_utils.CylinderCfg(radius=TABLE_LEG_R, height=h - TABLE_TOP, axis="Z",
+                                            collision_props=coll, visual_material=wood),
+                init_state=AssetBaseCfg.InitialStateCfg(pos=(cx + ex * (sx / 2 - 0.03), cy + ey * (sy / 2 - 0.03),
+                                                             (h - TABLE_TOP) / 2))))
+    else:
+        setattr(scene_cfg, "basket_stand", AssetBaseCfg(
+            prim_path="{ENV_REGEX_NS}/BasketStand",
+            spawn=sim_utils.CuboidCfg(size=STAND_SIZE, collision_props=coll, visual_material=grey),
+            init_state=AssetBaseCfg.InitialStateCfg(pos=(cx, cy, STAND_SIZE[2] / 2))))
     setattr(scene_cfg, "basket_floor", AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/BasketFloor",
         spawn=sim_utils.CylinderCfg(radius=OUTER_RADIUS, height=FLOOR_THICKNESS, axis="Z",

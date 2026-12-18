@@ -119,7 +119,7 @@ class AimMap:
         nrm = hdir * torch.cos(t_c).unsqueeze(-1)
         nrm[:, 2] = torch.sin(t_c)
         return {"yaw": yaw_c, "heading": h_c, "tilt": t_c, "q": q_c, "q_now": q_now, "normal_torso": nrm,
-                "seen": seen[ar, iy]}
+                "seen": seen[ar, iy], "dist": rel[ar, iy].norm(dim=-1)}
 
 
 def load(path: str, device="cpu") -> AimMap:
