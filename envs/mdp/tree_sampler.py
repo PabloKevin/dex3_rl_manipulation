@@ -287,7 +287,23 @@ def sample_spindle_tree(rng: random.Random, n: int, radius: float, seed_env: Env
 
     Same dict as sample_tree, plus "kink" (z) and "lean" (dx/dz, dy/dz)."""
     lim = math.radians(heading_max_deg)
-    tr = spindle["trunk_radius"]
+    tr_low = spindle["trunk_radius"]
+    # optional thinner upper segment (above the kink); absent = one radius, as before
+    tr_top = spindle.get("trunk_radius_top", tr_low)
+    kink_now = [float("inf")]                                  # this try's kink (hang() needs it)
+
+    def tr_at(z):
+        return tr_top if z > kink_now[0] else tr_low
+
+    # spindle["hang"]: the lab tree -- every fruit hangs from its peduncle straight off the trunk and rests
+    # against the bark (no branch). The apple centre is then R + HANG_GAP from the bark; the pivot (peduncle
+    # top) sits on the bark or a short spur (spindle["spur_range"], m) above it, at peduncle length + R.
+    hang_mode = bool(spindle.get("hang", False))
+    HANG_GAP = 0.0005
+
+    def bark_off(branch):
+        """apple centre -> bark, horizontal (hang: touching; else branch + stem + R)."""
+        return HANG_GAP if hang_mode else branch
 
     def clear(a):
         if keep_out is None:
@@ -298,7 +314,7 @@ def sample_spindle_tree(rng: random.Random, n: int, radius: float, seed_env: Env
     def hang(axis_pt, h, stem_len, branch):
         """apple centre, stem direction, tip for an apple on the trunk."""
         d = np.array([math.cos(h), math.sin(h), 0.0])
-        a = axis_pt - d * (tr + branch + stem_len + radius)
+        a = axis_pt - d * (tr_at(float(axis_pt[2])) + bark_off(branch) + (0.0 if hang_mode else stem_len) + radius)
         return a, d
 
     for _ in range(tries):
@@ -313,8 +329,11 @@ def sample_spindle_tree(rng: random.Random, n: int, radius: float, seed_env: Env
             a0 = np.asarray(seed[0], float)
         else:
             a0 = t0 if seed_env.apple_ref else t0 + d0 * (radius + standoff)
-        p0 = a0 + d0 * (radius + L0 + b0 + tr)                 # trunk axis at the seed's height
-        kink = rng.uniform(*spindle["kink_range"])
+        kink = rng.uniform(*spindle["kink_range"])            # (same random stream as before: p0 draws nothing)
+        if spindle.get("kink_fixed") is not None:              # (trunk_collider sway: this env's trunk is built for it)
+            kink = float(spindle["kink_fixed"])
+        kink_now[0] = kink
+        p0 = a0 + d0 * (radius + (0.0 if hang_mode else L0) + bark_off(b0) + tr_at(float(a0[2])))   # trunk axis
         alpha, psi = math.radians(rng.uniform(*spindle["lean_deg"])), rng.uniform(0.0, 2 * math.pi)
         lean = math.tan(alpha) * np.array([math.cos(psi), math.sin(psi)])
         tree = {"trunk": p0[:2] - lean * max(p0[2] - kink, 0.0), "kink": kink, "lean": lean}
@@ -360,8 +379,23 @@ def sample_spindle_tree(rng: random.Random, n: int, radius: float, seed_env: Env
         if not ok or len(apples) < n:
             continue
         apples, dirs, stems = np.array(apples), np.array(dirs), np.array(stems)
-        tree.update({"apple": apples, "stem_dir": dirs, "stem_len": stems,
-                     "tip": apples + dirs * (radius + stems)[:, None], "cluster": np.array(cluster),
+        if hang_mode:
+            # pivot above each fruit: horizontally `spur` off the bark, at rod length stem + R from the centre
+            spur_lo, spur_hi = spindle.get("spur_range", (0.0, 0.01))
+            tips = np.zeros_like(apples)
+            for k in range(len(apples)):
+                a, d, L = apples[k], dirs[k], stems[k]
+                spur = rng.uniform(spur_lo, spur_hi)
+                h = max(radius + HANG_GAP - spur, 0.0)          # apple centre -> pivot, horizontal
+                rod = radius + L
+                zp = a[2] + math.sqrt(max(rod * rod - h * h, 1e-6))
+                tips[k] = trunk_axis(tree, zp) - d * (tr_at(zp) + spur)
+                tips[k][2] = zp
+            stems = np.linalg.norm(tips - apples, axis=1) - radius
+        else:
+            tips = apples + dirs * (radius + stems)[:, None]
+        tree.update({"apple": apples, "stem_dir": dirs, "stem_len": stems, "hang": hang_mode,
+                     "tip": tips, "cluster": np.array(cluster),
                      # apple 0 drawn beyond the feasible map (Envelope.stretch_frac): it must be the target
                      "stretch": bool(seed is None and seed_env.last_stretch)})
         return tree

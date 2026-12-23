@@ -68,12 +68,15 @@ class AimMap:
     def choose(self, p_axis: torch.Tensor, yaw_now: torch.Tensor, turn_waist: bool = True,
                yaw_step_deg: float = 5.0, headings_deg=(-45.0, -30.0, -15.0, 0.0, 15.0, 30.0, 45.0),
                tilts_deg=(-30.0, -15.0, 0.0, 15.0, 30.0), yaw_cost: float = 0.06, plain_cost: float = 0.04,
-               need_view: bool = True) -> dict:
+               need_view: bool = True, trunk_out: torch.Tensor | None = None, trunk_cost: float = 0.0) -> dict:
         """p_axis [n, 3]: apple - torso origin in the PELVIS axes (x forward, z up; the waist axis is the
         vertical through the torso origin). yaw_now [n] rad. Returns dict of [n] tensors: yaw (rad), heading,
         tilt (rad), q (the chosen option's success probability), q_now (the best at the current yaw), and
         normal_torso [n, 3] (the palm normal in the torso frame once the waist is at yaw).
-        Score = Q - yaw_cost x |turn| / 45 deg - plain_cost x (|heading| / 45 deg + |tilt| / 30 deg)."""
+        Score = Q - yaw_cost x |turn| / 45 deg - plain_cost x (|heading| / 45 deg + |tilt| / 30 deg)
+        [- trunk_cost x max(0, -n . trunk_out)]: trunk_out [n, 3] (pelvis axes, unit, horizontal) points from
+        the trunk axis to the apple; n is the option's palm normal (the approach direction, hand -> apple): the
+        fingertips wrap round the FAR side of the fruit, so an approach INTO the trunk closes them on the bark."""
         dev = self.device
         p_axis = p_axis.to(dev).float()
         yaw_now = yaw_now.to(dev).float()
@@ -98,6 +101,17 @@ class AimMap:
         turn = (yg - yaw_now.view(n, 1, 1, 1)).abs()
         score = q - yaw_cost * turn / math.radians(45.0) \
             - plain_cost * (hg.abs() / math.radians(45.0) + tg.abs() / math.radians(30.0))
+        if trunk_out is not None and trunk_cost > 0.0:
+            to = trunk_out.to(dev).float()
+            tox = c * to[:, :1] - s * to[:, 1:2]                                  # [n, Y+1] torso frame
+            toy = s * to[:, :1] + c * to[:, 1:2]
+            ux, uy = p_t[..., 0], p_t[..., 1]
+            un = torch.sqrt(ux ** 2 + uy ** 2).clamp(min=1e-6)
+            ux, uy = (ux / un).view(n, Y + 1, 1, 1), (uy / un).view(n, Y + 1, 1, 1)
+            hx = torch.cos(hg) * ux - torch.sin(hg) * uy                          # heading-rotated approach
+            hy = torch.sin(hg) * ux + torch.cos(hg) * uy
+            into = -(hx * tox.view(n, Y + 1, 1, 1) + hy * toy.view(n, Y + 1, 1, 1)) * torch.cos(tg)
+            score = score - trunk_cost * into.clamp(min=0.0)
         ok = seen.view(n, Y + 1, 1, 1).expand_as(score).clone()
         ok[:, -1] = True                                         # staying is always allowed
         if not turn_waist:

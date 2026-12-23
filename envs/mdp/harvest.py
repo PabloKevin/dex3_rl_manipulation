@@ -262,6 +262,170 @@ class BreakableStem:
         )
 
 
+class PendulumStem(BreakableStem):
+    """A fruit HANGING from its peduncle: a short rod from a pivot on the
+    bark (or a spur) to the fruit centre, free to swing about the pivot.
+
+    BreakableStem holds the fruit at its spawn pose with springs pre-loaded
+    by its weight -- right for a stiff horizontal spur, wrong for a fruit
+    that hangs: it never swings, and a pull away from the tree stays a
+    weak sideways spring that never builds up tension. Here:
+
+      rod:   tension k_pull * (|c - P| - l0) along the rod, applied at the
+             centre of mass (no torque, see BreakableStem.apply), so the
+             fruit swings freely about P under gravity, the hand and the
+             trunk (it rests against the trunk collider: gravity pulls it
+             toward the hanging line, inside the trunk). l0 is set so the
+             spawn pose is the equilibrium (tension = m g / cos(tilt)).
+      bend:  the fruit's own stem axis (body frame, fixed at engage) kept
+             along the rod toward P: k_bend * angle -- the peduncle bending
+             at the fruit; it swings the fruit when the rod swings.
+      twist: about the rod, relative to the rod's own rotation.
+
+    Breaks: tension (beyond the rest tension if pull_over_rest) above
+    break_pull, bend moment above break_bend, twist moment above
+    break_twist. A free pivot carries no shear: break_shear is unused.
+    engage() needs the pivot (pivot_w); called without it (old call sites)
+    it falls back to BreakableStem's pose spring."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        n, d = self.env.num_envs, self.env.device
+        self.pend = torch.zeros(n, dtype=torch.bool, device=d)
+        self.l0 = torch.zeros(n, device=d)
+        self.t_rest = torch.zeros(n, device=d)
+        self.stem_b = torch.zeros(n, 3, device=d)        # fruit's stem axis, body frame
+        self.u0 = torch.zeros(n, 3, device=d)            # rest rod direction, pivot -> fruit
+        self.ped_len = torch.zeros(n, device=d)          # peduncle length (fruit surface -> pivot), visuals
+        self.pivot0 = torch.zeros(n, 3, device=d)        # pivot at engage (the tree at rest), world
+        self.f_applied = torch.zeros(n, 3, device=d)     # last rod force ON THE FRUIT, world (a swaying trunk
+                                                         # takes the reaction at the pivot: trunk_collider)
+
+    def engage(self, env_ids, axis_w=None, pos=None, quat=None, preload=None, pivot_w=None, rest_len=None):
+        if pivot_w is None:
+            self.pend[env_ids] = False
+            return super().engage(env_ids, axis_w=axis_w, pos=pos, quat=quat, preload=preload)
+        ids = env_ids
+        if len(ids) == 0:
+            return
+        # the shared bookkeeping (stiffnesses, damping, break limits, flags)
+        super().engage(ids, axis_w=pivot_w - (self.obj.data.root_pos_w[ids] if pos is None else pos),
+                       pos=pos, quat=quat, preload=None)
+        pos = self.obj.data.root_pos_w[ids] if pos is None else pos
+        quat = self.obj.data.root_quat_w[ids] if quat is None else quat
+        r = pos - pivot_w
+        L = r.norm(dim=-1).clamp(min=1e-4) if rest_len is None else rest_len
+        u = r / r.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+        try:
+            m = float(self.obj.cfg.spawn.mass_props.mass)
+        except (AttributeError, TypeError):
+            m = 0.15
+        cos_t = (-u[:, 2]).clamp(min=0.2)                # rod tilt from the hanging line
+        self.t_rest[ids] = m * 9.81 / cos_t
+        self.l0[ids] = L - self.t_rest[ids] / self.k_pull[ids]
+        self.pivot[ids] = pivot_w
+        self.pivot0[ids] = pivot_w
+        self.f_applied[ids] = 0.0
+        self.axis[ids] = -u                               # fruit -> pivot, at rest
+        self.u0[ids] = u
+        self.stem_b[ids] = quat_apply(quat_conjugate(quat), -u)
+        rad = self.radius_env[ids] if hasattr(self, "radius_env") else torch.full_like(L, self.radius)
+        self.ped_len[ids] = (L - rad).clamp(min=0.0)
+        self.rest_force[ids] = 0.0
+        self.pend[ids] = True
+
+    def apply(self) -> None:
+        on_all = self.active & ~self.broken
+        if not bool(on_all.any()):
+            self.f_applied.zero_()
+            return
+        if not bool(self.pend[on_all].all()):
+            # some envs use the pose spring: run the parent on those only
+            keep = self.active.clone()
+            self.active = keep & ~self.pend
+            super().apply()
+            self.active = keep
+        on = on_all & self.pend
+        if not bool(on.any()):
+            self.f_applied.zero_()
+            return
+        d = self.obj.data
+        c, q = d.root_pos_w, d.root_quat_w
+        v, w = d.root_lin_vel_w, d.root_ang_vel_w
+        r = c - self.pivot
+        dist = r.norm(dim=-1).clamp(min=1e-6)
+        u = r / dist.unsqueeze(-1)
+        v_rad = (v * u).sum(-1)
+        tension_s = self.k_pull * (dist - self.l0)                       # spring part
+        tension = tension_s + self.c_pull * v_rad
+        f = -tension.unsqueeze(-1) * u
+
+        # bend: fruit stem axis s toward the pivot (t = -u)
+        s = quat_apply(q, self.stem_b)
+        t = -u
+        cr = torch.cross(s, t, dim=-1)
+        sn = cr.norm(dim=-1)
+        ang = torch.atan2(sn, (s * t).sum(-1).clamp(-1.0, 1.0))
+        ax = cr / sn.clamp(min=1e-9).unsqueeze(-1)
+        w_rod = torch.cross(r, v, dim=-1) / (dist ** 2).unsqueeze(-1)
+        w_rel = w - w_rod
+        w_tw = (w_rel * t).sum(-1, keepdim=True) * t
+        tau_bend = (self.k_bend * ang).unsqueeze(-1) * ax - self.c_bend.unsqueeze(-1) * (w_rel - w_tw)
+
+        # twist about the rod, net of the rod's own (minimal) rotation u0 -> u
+        cr0 = torch.cross(self.u0, u, dim=-1)
+        q_rod = normalize(torch.cat([(1.0 + (self.u0 * u).sum(-1, keepdim=True)).clamp(min=1e-6), cr0], dim=-1))
+        q_rel = quat_mul(quat_conjugate(q_rod), quat_mul(q, quat_conjugate(self.quat0)))
+        q_rel = torch.where(q_rel[:, :1] < 0, -q_rel, q_rel)
+        t0 = -self.u0
+        proj = (q_rel[:, 1:] * t0).sum(-1)
+        twist_angle = 2.0 * torch.atan2(proj, q_rel[:, 0])
+        tau_twist = -(self.k_twist * twist_angle).unsqueeze(-1) * t - self.c_twist.unsqueeze(-1) * w_tw
+
+        self.pull = torch.where(on, tension_s.abs(), self.pull)
+        self.bend = torch.where(on, self.k_bend * ang, self.bend)
+        self.twist = torch.where(on, (self.k_twist * twist_angle).abs(), self.twist)
+        self.bend_deg = torch.where(on, torch.rad2deg(ang), self.bend_deg)
+        self.twist_deg = torch.where(on, torch.rad2deg(twist_angle), self.twist_deg)
+        self.peak_pull = torch.maximum(self.peak_pull, self.pull * on)
+        self.peak_bend = torch.maximum(self.peak_bend, self.bend * on)
+        self.peak_twist = torch.maximum(self.peak_twist, self.twist * on)
+
+        extra = (tension_s - self.t_rest) if self.p.pull_over_rest else tension_s
+        cause = torch.zeros_like(self.break_cause)
+        cause = torch.where(self.twist > self.m_twist_break, torch.full_like(cause, 3), cause)
+        cause = torch.where(self.bend > self.m_bend_break, torch.full_like(cause, 2), cause)
+        cause = torch.where(extra > self.f_break, torch.full_like(cause, 1), cause)
+        newly = on & (cause > 0)
+        self.break_cause = torch.where(newly, cause, self.break_cause)
+        self.broken |= newly
+        on = on & ~newly
+
+        cap = 1.2 * self.f_break + (self.t_rest if self.p.pull_over_rest else 0.0)
+        f = f * (cap.unsqueeze(-1) / f.norm(dim=-1, keepdim=True).clamp(min=1e-9)).clamp(max=1.0)
+        tau_bend = tau_bend * ((1.2 * self.m_bend_break).unsqueeze(-1)
+                               / tau_bend.norm(dim=-1, keepdim=True).clamp(min=1e-9)).clamp(max=1.0)
+        tau_twist = tau_twist * ((1.2 * self.m_twist_break).unsqueeze(-1)
+                                 / tau_twist.norm(dim=-1, keepdim=True).clamp(min=1e-9)).clamp(max=1.0)
+        mask = on.unsqueeze(-1).float()
+        self.f_applied = f * mask
+        self.obj.instantaneous_wrench_composer.add_forces_and_torques(
+            forces=(f * mask).unsqueeze(1), torques=((tau_bend + tau_twist) * mask).unsqueeze(1), is_global=True)
+
+    def peduncle_ends(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """World endpoints (fruit surface, far end) of the peduncle, for
+        drawing: to the pivot while attached; after a break it stays on the
+        fruit, along the fruit's own stem axis."""
+        d = self.obj.data
+        c, q = d.root_pos_w, d.root_quat_w
+        s = quat_apply(q, self.stem_b)
+        rad = self.radius_env if hasattr(self, "radius_env") else torch.full_like(self.l0, self.radius)
+        a = c + s * rad.unsqueeze(-1)
+        attached = (self.active & ~self.broken).unsqueeze(-1)
+        b = torch.where(attached, self.pivot, a + s * self.ped_len.unsqueeze(-1))
+        return a, b
+
+
 # ─────────────────────────────────────────────
 #  Grasp-ready check (real-robot computable)
 # ─────────────────────────────────────────────
@@ -379,7 +543,7 @@ class DifferentialIK:
 
     def step(self, pos_des: torch.Tensor, quat_des: torch.Tensor, max_dq: float = 0.2,
              base: torch.Tensor | None = None, null_target: torch.Tensor | None = None,
-             null_gain: float = 0.0, weights: torch.Tensor | None = None) -> torch.Tensor:
+             null_gain: float = 0.0, weights: torch.Tensor | None = None, gain: float = 1.0) -> torch.Tensor:
         """Joint position targets (for self.joint_ids) one DLS step toward
         the desired pose, added to `base` -- pass the CURRENTLY COMMANDED
         targets, not the measured angles: under gravity the joint PD sits a
@@ -396,7 +560,11 @@ class DifferentialIK:
         weights [n]: per-joint share of the motion (weighted DLS, dq = W J^T
         (J W J^T + lambda)^-1 e): small weights keep a joint nearly still --
         e.g. a wrist-first twist that does not swing the shoulder and elbow.
-        None = all joints equal (the original behaviour)."""
+        None = all joints equal (the original behaviour).
+
+        gain: share of the pose error corrected per call (1 = all of it, the original). Integrating on the
+        targets, a full step every control tick winds up over a long tracked move while the arm lags its
+        target (a 3 s Cartesian pull whipped the held apple a metre away): long moves use ~0.2."""
         J = self.robot.root_physx_view.get_jacobians()[:, self.jac_body][:, :, self.jac_cols]   # [N, 6, n]
         e_pos, e_rot = self.pose_error(pos_des, quat_des)
         e = torch.cat([e_pos, e_rot], dim=-1).unsqueeze(-1)                                 # [N, 6, 1]
@@ -405,7 +573,7 @@ class DifferentialIK:
             JT = weights.view(1, -1, 1) * JT
         lam = (self.damping ** 2) * torch.eye(6, device=J.device).unsqueeze(0)
         J_pinv = JT @ torch.linalg.solve(J @ JT + lam, torch.eye(6, device=J.device).expand(J.shape[0], 6, 6))
-        dq = (J_pinv @ e).squeeze(-1)
+        dq = gain * (J_pinv @ e).squeeze(-1)
         if base is None:
             base = self.robot.data.joint_pos[:, self.joint_ids]
         if null_target is not None and null_gain > 0.0:

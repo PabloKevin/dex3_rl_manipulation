@@ -41,6 +41,7 @@ The video ends when every env has deposited one apple (+ --tail_s), or at --max_
         --video logs/videos/harvest_robot_sim.mp4
 """
 import argparse
+from collections import Counter as _Counter_tk
 import json
 import math
 import os
@@ -166,6 +167,44 @@ p.add_argument("--full_cycle", type=int, default=0,
                help="1: the robot's whole cycle (READY -> HOME -> waist -> deposit start, back HOME after the drop); "
                     "0: READY -> deposit start while the waist turns, the episode ends with the apple in the basket")
 p.add_argument("--trunk_h", type=float, default=1.70, help="trunk height, m (the world's 2.0-2.5)")
+p.add_argument("--trunk_r_top", type=float, default=None,
+               help="radius of the UPPER trunk segment (above the kink), m; default: the lower one (3 cm). The lab "
+                    "tree: 0.015. Apples on that segment hang that much closer to the trunk axis")
+p.add_argument("--trunk_collide", type=int, default=0,
+               help="1: the trunk COLLIDES (kinematic capsules, envs/mdp/trunk_collider.py) and the bench logs every "
+                    "robot-link / trunk contact per phase (trunk_* CSV columns); 0: visual-only trunk, as before")
+p.add_argument("--hang", type=int, default=0,
+               help="1: the LAB tree -- every apple hangs from its peduncle straight off the trunk, resting against the "
+                    "bark, and swings (harvest.PendulumStem: rod to a pivot on the bark, gravity, the trunk collider); "
+                    "implies --trunk_collide 1. 0: apples on short horizontal branches, as before")
+p.add_argument("--spur", type=float, nargs=2, default=[0.0, 0.01],
+               help="(hang) the pivot's distance from the bark (a short spur), m")
+p.add_argument("--trunk_show", type=int, default=0, help="1: draw the trunk colliders (magenta), for checking")
+p.add_argument("--trunk_sway", type=int, default=0,
+               help="1: the trunk moves (implies --trunk_collide): above a hinge 0.45 m below the kink it is a spring-"
+                    "damped articulation (base hinge --trunk_k, kink hinge --trunk_k_kink); hanging apples ride on it "
+                    "(trunk_collider SWAY)")
+p.add_argument("--trunk_k", type=float, default=3000.0,
+               help="(sway) ground hinge stiffness, Nm/rad (staked / trellis-tied tree: 10 N at 1 m -> ~3 mm)")
+p.add_argument("--trunk_k_kink", type=float, default=300.0,
+               help="(sway) kink hinge stiffness, Nm/rad (the tied leader: 10 N 0.3 m above the kink -> ~3 mm)")
+p.add_argument("--trunk_zeta", type=float, default=0.3, help="(sway) damping ratio of both hinges")
+p.add_argument("--trunk_scale", type=float, nargs=2, default=[1.0, 1.0],
+               help="(sway) trunk radius factor per tree, uniform (lower and upper segment together; each env keeps "
+                    "its trunk for the run, drawn from --seed), e.g. 0.8 1.2")
+p.add_argument("--trunk_k_range", type=float, nargs=2, default=[1.0, 1.0],
+               help="(sway) stiffness factor per tree, log-uniform, base and kink drawn separately, e.g. 0.5 2")
+p.add_argument("--trunk_zeta_range", type=float, nargs=2, default=None, help="(sway) damping ratio per tree, uniform")
+p.add_argument("--aim_trunk_cost", type=float, default=0.0,
+               help="(aim) > 0: the aim map's score loses this x max(0, palm approach . into the trunk): the fingers "
+                    "wrap round the fruit's far side, so prefer approaches whose far side is not the bark")
+p.add_argument("--pull_dir", choices=["path", "trunk"], default="path",
+               help="the detach: path = back along the recorded approach (--detach_path); trunk = a straight pull of "
+                    "--pull_m AWAY from the trunk (blended with straight back by --pull_trunk_w) and --pull_down_deg "
+                    "down, by damped Jacobian steps with the palm orientation held (sim; as the regrasp moves)")
+p.add_argument("--pull_down_deg", type=float, default=30.0, help="(pull_dir trunk) pull direction below horizontal")
+p.add_argument("--pull_trunk_w", type=float, default=0.6,
+               help="(pull_dir trunk) horizontal part: w x away-from-trunk + (1-w) x straight back along the approach")
 p.add_argument("--lean_deg", type=float, nargs=2, default=[2.0, 7.0],
                help="lean of the upper trunk, deg (the world's 3-15)")
 p.add_argument("--stand_h", type=float, default=0.42, help="height of the box under the basket, m (basket.py 0.58)")
@@ -211,6 +250,8 @@ p.add_argument("--aim", default=None,
                help="aim map (.pt, scripts/build_aim_map.py): the waist yaw and the palm heading / tilt for each apple "
                     "are chosen from it before the reach (default: the tree's waist yaw, the palm along the torso -> "
                     "apple line)")
+p.add_argument("--aim_headings", type=float, nargs="+", default=None,
+               help="(aim) the palm headings the aim map may choose, deg (default -45 .. 45 by 15)")
 p.add_argument("--aim_tilts", type=float, nargs="+", default=None,
                help="(--aim) palm tilt candidates, deg (default: the map's -30 -15 0 15 30)")
 p.add_argument("--aim_waist", type=int, default=1, help="(--aim) 0: keep the tree's waist yaw, choose only the palm direction")
@@ -451,6 +492,49 @@ cfg.events.randomize_tree.params["yaw_range_deg"] = tuple(args.yaw_range)
 cfg.events.randomize_tree_geometry.params["trunk_height_range"] = (args.trunk_h, args.trunk_h)
 cfg.events.randomize_tree.params["spindle"] = {**cfg.events.randomize_tree.params["spindle"],
                                                "lean_deg": tuple(args.lean_deg)}
+TRUNK_R_LOW = float(cfg.events.randomize_tree.params["spindle"]["trunk_radius"])
+TRUNK_R_TOP = TRUNK_R_LOW if args.trunk_r_top is None else float(args.trunk_r_top)
+if args.trunk_r_top is not None:
+    cfg.events.randomize_tree.params["spindle"]["trunk_radius_top"] = TRUNK_R_TOP
+    if getattr(cfg.scene, "tree_trunk_top", None) is not None:
+        cfg.scene.tree_trunk_top = cfg.scene.tree_trunk_top.replace(
+            spawn=cfg.scene.tree_trunk_top.spawn.replace(radius=TRUNK_R_TOP))
+if args.hang:
+    cfg.events.randomize_tree.params["spindle"].update(hang=True, spur_range=tuple(args.spur))
+    # the peduncle drawn a bit thicker (4 mm radius, visual only: stems have no collider) in a light olive green
+    # that stands out against the bark
+    import isaaclab.sim as _su3
+    for _k, _v in list(vars(cfg.scene).items()):
+        if _k.startswith("apple_stem") and _v is not None:
+            setattr(cfg.scene, _k, _v.replace(spawn=_v.spawn.replace(
+                radius=0.004, visual_material=_su3.PreviewSurfaceCfg(diffuse_color=(0.55, 0.65, 0.18), roughness=0.8))))
+    args.trunk_collide = 1
+if args.trunk_sway:
+    args.trunk_collide = 1
+TRUNK = bool(args.trunk_collide)
+if TRUNK:
+    from envs.mdp import trunk_collider as TKC
+    from isaaclab.managers import EventTermCfg as _ETC
+    TRUNK_SCALES = None
+    if args.trunk_sway and tuple(args.trunk_scale) != (1.0, 1.0):
+        TRUNK_SCALES = [round(float(x), 3) for x in
+                        np.random.RandomState(args.seed + 9173).uniform(args.trunk_scale[0], args.trunk_scale[1], args.num_envs)]
+        cfg.events.randomize_tree.params["spindle"]["radius_scale_env"] = TRUNK_SCALES
+    TRUNK_KINKS = None
+    if args.trunk_sway:
+        # each env's trunk is built with its hinge at the ground and its kink hinge at ITS kink: draw the kinks now
+        _kr = cfg.events.randomize_tree.params["spindle"]["kink_range"]
+        TRUNK_KINKS = [round(float(x), 3) for x in
+                       np.random.RandomState(args.seed + 9174).uniform(_kr[0], _kr[1], args.num_envs)]
+        cfg.events.randomize_tree.params["spindle"]["kink_env"] = TRUNK_KINKS
+    TKC.add_to_scene(cfg.scene, TRUNK_R_LOW, TRUNK_R_TOP, visible=bool(args.trunk_show),
+                     sway=(dict(k_base=args.trunk_k, k_kink=args.trunk_k_kink, zeta=args.trunk_zeta, scales=TRUNK_SCALES,
+                                kinks=TRUNK_KINKS,
+                                k_range=tuple(args.trunk_k_range),
+                                zeta_range=tuple(args.trunk_zeta_range) if args.trunk_zeta_range else None)
+                           if args.trunk_sway else None))
+    # declared last -> runs after randomize_tree (same "reset" mode, declaration order)
+    cfg.events.place_trunk_collider = _ETC(func=TKC.place, mode="reset")
 sp = dict(cfg.events.randomize_tree.params.get("stem_params") or {})
 if args.stems == "magnet":
     from envs.mdp.pregrasp import MAGNET_STEM_PARAMS
@@ -560,6 +644,10 @@ ST_["qd_prev"] = torch.zeros(N, len(arm_ids), device=dev)
 ST_["qdd_prev"] = torch.zeros(N, len(arm_ids), device=dev)
 ST_["grip_min"] = [float("inf")] * N
 ph_time = [dict() for _ in range(N)]
+# trunk contacts (--trunk_collide): per env, max force per phase group, contact time, first touch, trunk grip
+TK_ = [dict(f_reach=0.0, f_grasp=0.0, f_detach=0.0, f_transport=0.0, f_max=0.0, contact_s=0.0, first="",
+            grip=0, grip_s=0.0, apple_f=0.0, links=set()) for _ in range(N)]
+TRUNK_TOUCH_N = 0.3                               # a link "touches" the trunk above this, N
 TRACE, TRACE_ENVS = None, []
 if args.trace_dir:
     TRACE_ENVS = [int(v) for v in args.trace_envs]
@@ -1044,6 +1132,8 @@ def legs_step(i, d, ang):
 
 def start_detach(i):
     """The approach's measured arm path backwards for pull_m of pocket travel (toy_harvest.replay_path)."""
+    if args.pull_dir == "trunk" and TRUNK:
+        return start_detach_trunk(i)
     rec = path[i]
     qs = torch.stack([r[0] for r in rec]).flip(0)
     ps = torch.stack([r[1] for r in rec]).flip(0)
@@ -1064,7 +1154,38 @@ def start_detach(i):
     detach_path[i] = (q_cmd[i].clone(), qs[k - 1].clone(), Tm)
 
 
+def start_detach_trunk(i):
+    """--pull_dir trunk: the pocket travels pull_m in a straight line away from the trunk (blended with straight
+    back along the approach) and pull_down_deg down; the palm keeps its orientation."""
+    pp = robot.data.body_pos_w[i, palm_id].clone()
+    pq = robot.data.body_quat_w[i, palm_id].clone()
+    a = apple.data.root_pos_w[i]
+    out = TKC.trunk_out(env, i, a)
+    nrm = pocket_now()[1][i].clone()               # the palm normal (hand -> apple)
+    back = -nrm
+    back[2] = 0.0
+    back = back / back.norm().clamp(min=1e-6)
+    w = float(args.pull_trunk_w)
+    h = w * out + (1.0 - w) * back
+    h = h / h.norm().clamp(min=1e-6)
+    b = math.radians(args.pull_down_deg)
+    d = h * math.cos(b) + torch.tensor([0.0, 0.0, -math.sin(b)], device=dev)
+    L = float(DETACH["pull_m"])
+    Tm = max(1.0, 1.875 * L / DETACH["pull_speed_m_s"])
+    detach_path[i] = dict(cart=True, p0=pp, q=pq, d=d, L=L, T=Tm)
+    note(i, f"PULL away from the trunk: dir [{d[0]:+.2f} {d[1]:+.2f} {d[2]:+.2f}] (trunk->apple "
+            f"[{out[0]:+.2f} {out[1]:+.2f}], back [{back[0]:+.2f} {back[1]:+.2f}]), {L * 100:.0f} cm in {Tm:.1f} s")
+
+
 def detach_step(i):
+    if isinstance(detach_path[i], dict):
+        D = detach_path[i]
+        f = float(hv.smoothstep(torch.tensor(min(float(t_st[i]) / D["T"], 1.0))))
+        pos = robot.data.body_pos_w[:, palm_id].clone()
+        quat = robot.data.body_quat_w[:, palm_id].clone()
+        pos[i], quat[i] = D["p0"] + D["d"] * D["L"] * f, D["q"]
+        q_cmd[i] = ik.step(pos, quat, base=q_cmd, max_dq=0.02, gain=0.2)[i].clone()
+        return float(t_st[i]) >= D["T"] + 0.5
     q0, q1, Tm = detach_path[i]
     f = float(hv.smoothstep(torch.tensor(min(float(t_st[i]) / Tm, 1.0))))
     q_cmd[i] = q0 + (q1 - q0) * f
@@ -1239,8 +1360,12 @@ def do_aim(i):
         aim_n[i], aim_w[i] = None, None
         if AIM is not None:
             # the aim map: waist yaw + palm direction for this apple (no kinematics: a rotation and a look-up)
+            _tk = {}
+            if TRUNK and args.aim_trunk_cost > 0:
+                _tk = dict(trunk_out=pelvis_axes(i, TKC.trunk_out(env, i, aim_point(i)))[0].view(1, 3),
+                           trunk_cost=args.aim_trunk_cost)
             res = AIM.choose(pelvis_axes(i, aim_point(i) - tp_[i])[0].view(1, 3), w_ep[i].view(1), turn_waist=bool(args.aim_waist),
-                             **({"tilts_deg": tuple(args.aim_tilts)} if args.aim_tilts else {}))
+                             **({"tilts_deg": tuple(args.aim_tilts)} if args.aim_tilts else {}), **({"headings_deg": tuple(args.aim_headings)} if args.aim_headings else {}), **_tk)
             aim_n[i] = res["normal_torso"][0].clone()
             yaw_t = float(res["yaw"][0])
             ep_info[i].update(aim_yaw_deg=round(math.degrees(yaw_t), 1),
@@ -1281,7 +1406,7 @@ def plan_step(i):
     P = p0.view(1, 3).repeat(len(D), 1)
     P[:, :2] -= D
     res = AIM.choose(P, env._fixed_waist_yaw[i].expand(len(D)), turn_waist=bool(args.aim_waist),
-                     **({"tilts_deg": tuple(args.aim_tilts)} if args.aim_tilts else {}))
+                     **({"tilts_deg": tuple(args.aim_tilts)} if args.aim_tilts else {}), **({"headings_deg": tuple(args.aim_headings)} if args.aim_headings else {}))
     q = res["q"].view(nx, ny)
     near = res["dist"].reshape(-1) <= args.walk_dist_goal
     # robust: the worst of the cell and its 4 neighbours (a few cm of walking error must stay in the reach space)
@@ -1919,6 +2044,102 @@ def overlay(frame):
 
 torch.manual_seed(args.seed)
 obs, _ = env.reset()
+if args.trunk_sway and os.environ.get("SWAY_PROBE"):
+    # swaying trunk: rest 1 s, then 10 N sideways (+y) on the top link 0.3 m above the kink for 1.5 s, release 1.5 s
+    from isaaclab.utils.math import quat_apply as _qa
+    _T = T(); S_ = env._sway; art_ = env.scene[TKC.SWAY_NAME]
+    ent = [env.scene[at.apple_entity(k)] for k in range(_T.n)]
+    p0 = torch.stack([o.data.root_pos_w.clone() for o in ent], 1)
+    zax = torch.tensor([0.0, 0.0, 1.0], device=dev).expand(N, 3)
+    ax_top = _qa(art_.data.body_link_quat_w[:, S_.i_top], zax)
+    u_ = torch.cat([T().trunk_lean, torch.ones(N, 1, device=dev)], -1); u_ = u_ / u_.norm(dim=-1, keepdim=True)
+    print("[sway probe] top axis vs lean: dot", [round(float(x), 4) for x in (ax_top * u_).sum(-1)[:4]],
+          " link z - kink", [round(float(x), 3) for x in (art_.data.body_link_pos_w[:4, S_.i_top, 2] - S_.kink_w[:4])], flush=True)
+    off = torch.tensor([0.0, 0.0, 0.3], device=dev).expand(N, 3)
+    pr0 = S_.p_top + _qa(S_.q_top, off)
+    nsub = int(round(4.0 / env.physics_dt))
+    for k in range(nsub):
+        tt = k * env.physics_dt
+        if 1.0 <= tt < 2.5:
+            pt_, qt_ = art_.data.body_link_pos_w[:, S_.i_top], art_.data.body_link_quat_w[:, S_.i_top]
+            arm_ = _qa(qt_, off)
+            F_ = torch.tensor([0.0, 10.0, 0.0], device=dev).expand(N, 3)
+            art_.instantaneous_wrench_composer.add_forces_and_torques(
+                forces=F_.unsqueeze(1).contiguous(), torques=torch.cross(arm_, F_, dim=-1).unsqueeze(1).contiguous(),
+                body_ids=torch.tensor([S_.i_top], device=dev), is_global=True)
+        env.scene.write_data_to_sim()
+        env.sim.step(render=False)
+        env.scene.update(env.physics_dt)
+        if k % int(round(0.25 / env.physics_dt)) == 0 or k == nsub - 1:
+            pt_, qt_ = art_.data.body_link_pos_w[:, S_.i_top], art_.data.body_link_quat_w[:, S_.i_top]
+            dpr = ((pt_ + _qa(qt_, off)) - pr0) * 100
+            pc = torch.stack([o.data.root_pos_w for o in ent], 1)
+            disp = ((pc - p0) * 100)
+            ts = _T.target_stem
+            for i in range(min(N, 2)):
+                print(f"[sway probe] t={tt:4.2f} env {i} trunk@kink+0.3 moved (cm) {np.round(dpr[i].cpu().numpy(), 2).tolist()} "
+                      f"target apple moved {np.round(disp[i, 0].cpu().numpy(), 2).tolist()} pivot-apple "
+                      f"{100 * float((ts.pivot[i] - pc[i, 0]).norm()):.2f} cm tension {float(ts.pull[i]):.2f} broken {bool(ts.broken[i])}",
+                      flush=True)
+    os._exit(0)
+if args.hang and os.environ.get("HANG_PROBE"):
+    # hanging fruit at rest: 3 s of physics with the robot idle, then a 2 N sideways push on the target for 0.3 s
+    _T = T()
+    ent = [env.scene[at.apple_entity(k)] for k in range(_T.n)]
+    p0 = torch.stack([o.data.root_pos_w.clone() for o in ent], 1)
+    nsub = int(round(3.6 / env.physics_dt))
+    for k in range(nsub):
+        tt = k * env.physics_dt
+        if 3.0 <= tt < 3.3:
+            ent[0].instantaneous_wrench_composer.add_forces_and_torques(
+                forces=torch.tensor([[[0.0, 2.0, 0.0]]], device=dev).expand(N, 1, 3).contiguous(),
+                torques=torch.zeros(N, 1, 3, device=dev), is_global=True)
+        env.scene.write_data_to_sim()
+        env.sim.step(render=False)
+        env.scene.update(env.physics_dt)
+        if k % int(round(0.5 / env.physics_dt)) == 0 or k == nsub - 1:
+            pc = torch.stack([o.data.root_pos_w for o in ent], 1)
+            disp = ((pc - p0).norm(dim=-1) * 100).cpu().numpy()
+            ts = _T.target_stem
+            fa = TKC.link_forces(env)[:, TKC.APPLE_COL].cpu().numpy() if TRUNK else np.zeros(N)
+            for i in range(min(N, 3)):
+                print(f"[hang probe] t={tt:4.2f} env {i} fruit moved (cm) {np.round(disp[i], 2).tolist()} target: "
+                      f"tension {float(ts.pull[i]):.2f} N bend {float(ts.bend_deg[i]):.1f} deg broken "
+                      f"{bool(ts.broken[i])} trunk on target {fa[i]:.2f} N", flush=True)
+    os._exit(0)
+if TRUNK and os.environ.get("TRUNK_PROBE"):
+    # check of the trunk colliders + sensors: where they are vs the tree, then the upper capsule swept through
+    # each env's palm (kinematic, so it shoves the hand): the sensor must read the palm / finger links
+    from isaaclab.utils.math import quat_apply as _qa
+    _T = T()
+    for i in range(N):
+        o = env.scene.env_origins[i]
+        for nm in (TKC.LOW_NAME, TKC.TOP_NAME):
+            ob = env.scene[nm]
+            ax = _qa(ob.data.root_quat_w[i:i + 1], torch.tensor([[0.0, 0.0, 1.0]], device=dev))[0]
+            print(f"[trunk probe] env {i} {nm}: centre {np.round((ob.data.root_pos_w[i] - o).cpu().numpy(), 3).tolist()} "
+                  f"axis {np.round(ax.cpu().numpy(), 3).tolist()} r {ob.cfg.spawn.radius}", flush=True)
+        ap_ = torch.stack([env.scene[at.apple_entity(k)].data.root_pos_w[i] for k in range(_T.n)]).unsqueeze(0)
+        dd = TKC.trunk_distance(env, ap_.expand(N, -1, -1))[i] - env._apple_radius[i]
+        print(f"[trunk probe] env {i} base {np.round(_T.trunk[i].cpu().numpy(), 3).tolist()} kink {float(_T.trunk_kink[i]):.2f}"
+              f" apples' gap to the bark (cm): {np.round(dd.cpu().numpy() * 100, 1).tolist()}", flush=True)
+    top = env.scene[TKC.TOP_NAME]
+    pose0 = top.data.root_state_w[:, :7].clone()
+    palm_w = robot.data.body_pos_w[:, palm_id].clone()
+    fmax = torch.zeros(N, len(TKC.FILTERS))
+    for k in range(40):                                   # 4 cm sweep across the palm, 2 cm before -> 2 cm past
+        pz = pose0.clone()
+        pz[:, :3] = palm_w + torch.tensor([0.0, -0.02 + 0.001 * k, 0.0], device=dev) - torch.tensor([0, 0, 0.0], device=dev)
+        pz[:, 3:7] = torch.tensor([1.0, 0.0, 0.0, 0.0], device=dev)
+        top.write_root_pose_to_sim(pz)
+        env.sim.step(render=False)
+        env.scene.update(env.physics_dt)
+        fmax = torch.maximum(fmax, TKC.link_forces(env).cpu())
+    for i in range(N):
+        hit = {TKC.FILTERS[j].replace("right_", "").replace("_link", ""): round(float(fmax[i, j]), 1)
+               for j in range(len(TKC.FILTERS)) if float(fmax[i, j]) > 0.05}
+        print(f"[trunk probe] env {i} sweep through the palm, peak N per link: {hit}", flush=True)
+    os._exit(0)
 if PADS and args.pad_realism:
     from envs.mdp.probe_grasp import reset_tactile_realism
     with torch.random.fork_rng(devices=[torch.device(dev)] if torch.device(dev).type == "cuda" else []):
@@ -2126,6 +2347,35 @@ while app.is_running():
         except Exception:
             pass
         _ff = finger_forces().sum(-1)
+        if TRUNK:
+            _tf = TKC.link_forces(env).cpu()                     # [N, links + apple]
+            for k in range(N):
+                if not bool(_ok[k]):
+                    continue
+                sk, D_ = int(st[k]), TK_[k]
+                fl = _tf[k, :TKC.APPLE_COL]
+                fs = float(fl.sum())
+                grp = ("f_reach" if sk in (S_TO_READY, S_APPROACH, S_ESCAPE, S_WALK) else
+                       "f_grasp" if sk in (S_PREGRASP, S_GRASP, S_REGRASP) else
+                       "f_detach" if sk in (S_TWIST, S_RTWIST, S_JTWIST, S_ROLL, S_DETACH) else "f_transport")
+                D_[grp] = max(D_[grp], fs)
+                D_["f_max"] = max(D_["f_max"], fs)
+                D_["apple_f"] = max(D_["apple_f"], float(_tf[k, TKC.APPLE_COL]))
+                touching = [TKC.LINKS[j] for j in range(len(TKC.LINKS)) if float(fl[j]) > TRUNK_TOUCH_N]
+                if touching:
+                    D_["contact_s"] += dt
+                    D_["links"].update(touching)
+                    if not D_["first"]:
+                        D_["first"] = f"{NAMES[sk]}:{touching[0].replace('right_', '').replace('_link', '')}"
+                        note(k, f"TRUNK touched in {NAMES[sk]} by {', '.join(touching)} ({fs:.1f} N)")
+                # the hand closing ON the trunk: thumb and index/middle both pressing it while grasping
+                if sk in (S_PREGRASP, S_GRASP, S_REGRASP) and \
+                        max(float(fl[j]) for j in TKC.THUMB) > TRUNK_TOUCH_N and \
+                        max(float(fl[j]) for j in TKC.FINGERS) > TRUNK_TOUCH_N:
+                    D_["grip_s"] += dt
+                    if not D_["grip"]:
+                        D_["grip"] = 1
+                        note(k, f"GRASPING THE TRUNK (thumb + fingers on it, {fs:.1f} N)")
         for k in range(N):
             sk = int(st[k])
             ph_time[k][sk] = ph_time[k].get(sk, 0.0) + dt
@@ -2165,6 +2415,8 @@ while app.is_running():
         if video is not None and step % video_every == 0:
             if args.cam_move:
                 cam_director(video_every * dt)
+            if args.hang:
+                at.update_peduncle_visuals(env, [OV])
             frame = env.render()
             if frame is not None:
                 video.append_data(overlay(frame) if OVERLAY else frame)
@@ -2885,9 +3137,14 @@ while app.is_running():
                     note(i, f"DETACH after the twist {where(i)}")
                     go(i, S_DETACH)
             elif s == S_DETACH:
-                if abs(t - 0.5 * detach_path[i][2]) < 0.5 * dt:
+                if not isinstance(detach_path[i], dict) and abs(t - 0.5 * detach_path[i][2]) < 0.5 * dt:
                     note(i, f"  detach half way {where(i)}")
                 if detach_step(i):
+                    if isinstance(detach_path[i], dict):
+                        _D = detach_path[i]
+                        _mv = robot.data.body_pos_w[i, palm_id] - _D["p0"]
+                        note(i, f"  pull: palm moved {float(_mv.norm()) * 100:.1f} cm, {float((_mv * _D['d']).sum()) * 100:.1f} "
+                                f"along the planned direction (planned {_D['L'] * 100:.0f})")
                     note(i, f"  detach end {where(i)}")
                     ep_info[i]["grip_detach_N"] = round(float(finger_forces()[i].sum()), 2)
                     broke = bool(T().target_stem.broken[i])
@@ -3018,6 +3275,17 @@ print(f"[harvest sim] deposited {n_deposits}/{N}; tries per env {tries}", flush=
 for i in range(N):
     print(f"  env {i}: " + ("deposited" if deposited[i] else f"NOT deposited ({NAMES[int(st[i])]})") +
           f", {tries[i]} tries this tree", flush=True)
+if TRUNK:
+    _tch = [i for i in range(N) if TK_[i]["first"]]
+    print(f"[harvest sim] trunk: touched in {len(_tch)}/{N} envs, grasped (thumb+fingers) in "
+          f"{sum(TK_[i]['grip'] for i in range(N))}/{N}; first touch: "
+          + json.dumps(dict(_Counter_tk(TK_[i]['first'].split(':')[0] for i in _tch))), flush=True)
+    for i in _tch:
+        D_ = TK_[i]
+        print(f"  env {i}: first {D_['first']}, max {D_['f_max']:.1f} N (reach {D_['f_reach']:.1f} / grasp "
+              f"{D_['f_grasp']:.1f} / detach {D_['f_detach']:.1f} / transport {D_['f_transport']:.1f}), "
+              f"{D_['contact_s']:.2f} s, grip {D_['grip']}, " + ("deposited" if deposited[i] else "NOT deposited"),
+              flush=True)
 from collections import Counter as _Counter
 print("[harvest sim] outcomes: " + json.dumps(dict(_Counter("deposited" if deposited[i] else (outcome[i] or NAMES[int(st[i])])
                                                            for i in range(N)))), flush=True)
@@ -3035,7 +3303,10 @@ if args.csv:
             "fail_state", "fail_t", "reach_err_cm", "grip_detach_N", "grip_min_transport_N", "land_cm", "t_deposited",
             "t_escape", "t_walk", "t_reach", "t_grasp", "t_twist", "t_detach", "t_transport", "t_active",
             "arm_qd_max", "arm_qdd_max", "arm_jerk_max", "arm_jerk_rms", "apple_force_max_N", "damage_thr_N",
-            "neighbours_knocked", "walk_s"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
+            "neighbours_knocked", "walk_s", "trunk_r_top_mm", "trunk_f_reach", "trunk_f_grasp", "trunk_f_detach",
+            "trunk_f_transport", "trunk_f_max", "trunk_contact_s", "trunk_first", "trunk_grip", "trunk_grip_s",
+            "trunk_apple_f", "trunk_links", "hang", "stem_break_cause", "stem_peak_pull_N", "stem_peak_bend_Nm",
+            "stem_peak_twist_Nm", "trunk_sway_k", "trunk_sway_k_kink", "trunk_deflect_cm", "trunk_scale", "trunk_zeta", "pull_dir"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
     with open(args.csv, "a", newline="") as fh:
         wr = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         if new_file:
@@ -3055,6 +3326,27 @@ if args.csv:
                               damage_thr_N=round(float(getattr(env, "_fruit_damage_force", torch.full((N,), float("nan")))[i]), 2),
                               grip_min_transport_N=(round(ST_["grip_min"][i], 2) if math.isfinite(ST_["grip_min"][i]) else ""),
                               neighbours_knocked=int((T().status[i] == 3).sum()))
+            ep_info[i]["trunk_r_top_mm"] = round(TRUNK_R_TOP * 1000, 1)
+            if args.trunk_sway and getattr(env, "_sway", None) is not None:
+                ep_info[i].update(trunk_sway_k=round(float(env._sway.k[i, 0]), 1),
+                                  trunk_sway_k_kink=round(float(env._sway.k[i, 1]), 1),
+                                  trunk_zeta=round(float(env._sway.zeta[i]), 3),
+                                  trunk_scale=round(float(env._sway.scale[i]), 3),
+                                  trunk_deflect_cm=round(100 * float(env._sway.peak_deflect[i]), 2))
+            ep_info[i]["pull_dir"] = args.pull_dir
+            _ts = T().target_stem
+            ep_info[i].update(hang=int(args.hang), stem_break_cause=["", "pull", "bend", "twist"][int(_ts.break_cause[i])],
+                              stem_peak_pull_N=round(float(_ts.peak_pull[i]), 2),
+                              stem_peak_bend_Nm=round(float(_ts.peak_bend[i]), 3),
+                              stem_peak_twist_Nm=round(float(_ts.peak_twist[i]), 3))
+            if TRUNK:
+                D_ = TK_[i]
+                ep_info[i].update({f"trunk_{k_}": round(D_[k_], 2) for k_ in
+                                   ("f_reach", "f_grasp", "f_detach", "f_transport", "f_max", "contact_s", "grip_s",
+                                    "apple_f")})
+                ep_info[i].update(trunk_first=D_["first"], trunk_grip=D_["grip"],
+                                  trunk_links=" ".join(sorted(n.replace("right_", "").replace("_link", "")
+                                                              for n in D_["links"])))
             wr.writerow({**ep_info[i], "deposited": int(deposited[i]),
                          "outcome": "deposited" if deposited[i] else (outcome[i] or NAMES[int(st[i])])})
 if args.diag:

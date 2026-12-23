@@ -188,6 +188,40 @@ def _set_cylinder(stage, path: str, center, yaw: float, length: float) -> None:
     op.Set(Gf.Vec3f(*v) if op.GetPrecision() == UsdGeom.XformOp.PrecisionFloat else Gf.Vec3d(*v))
 
 
+def set_x_segment(stage, path: str, a, b, thickness: float = 1.0) -> None:
+    """Place an X-axis, 1 m cylinder prim between the points a and b in any
+    direction (the peduncle of a hanging fruit). Uses its own xform ops
+    (suffix "seg") and makes them the prim's whole op order, so it does not
+    fight the translate / rotateZ / scale ops of _set_cylinder."""
+    from pxr import Gf, UsdGeom
+
+    prim = stage.GetPrimAtPath(path)
+    if not prim.IsValid():
+        return
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    v = b - a
+    length = float(np.linalg.norm(v))
+    u = v / max(length, 1e-9)
+    axis = np.cross([1.0, 0.0, 0.0], u)                 # rotation taking +x onto u
+    sa, ca = float(np.linalg.norm(axis)), float(u[0])
+    ang = math.atan2(sa, ca)
+    axis = axis / sa if sa > 1e-9 else np.array([0.0, 0.0, 1.0])
+    w, x, y, z = math.cos(ang / 2), *(axis * math.sin(ang / 2))
+    xf = UsdGeom.Xformable(prim)
+    ops = {o.GetOpName(): o for o in xf.GetOrderedXformOps()}
+    t = ops.get("xformOp:translate:seg")
+    o = ops.get("xformOp:orient:seg")
+    sc = ops.get("xformOp:scale:seg")
+    if t is None:
+        xf.ClearXformOpOrder()
+        t = xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble, "seg")
+        o = xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble, "seg")
+        sc = xf.AddScaleOp(UsdGeom.XformOp.PrecisionDouble, "seg")
+    t.Set(Gf.Vec3d(*map(float, (a + b) / 2)))
+    o.Set(Gf.Quatd(w, Gf.Vec3d(x, y, z)))
+    sc.Set(Gf.Vec3d(max(length, 1e-4), thickness, thickness))
+
+
 def _set_z_segment(stage, path: str, a, b, spawn_height: float) -> None:
     """Place a Z-axis cylinder prim (spawned spawn_height long) between the
     points a and b: centre, tilt and length (z scale)."""
@@ -215,8 +249,13 @@ def _set_z_segment(stage, path: str, a, b, spawn_height: float) -> None:
 
 
 class _TreeState:
-    def __init__(self, env: "ManagerBasedRLEnv", n: int, stem_params: dict | None = None):
-        from .harvest import BreakableStem, StemParams
+    def __init__(self, env: "ManagerBasedRLEnv", n: int, stem_params: dict | None = None, hang: bool = False):
+        from .harvest import BreakableStem, PendulumStem, StemParams
+
+        # hang (spindle["hang"]): every fruit swings on its peduncle (PendulumStem, engaged with the pivot)
+        self.hang = hang
+        if hang:
+            BreakableStem = PendulumStem  # noqa: N806
 
         p = StemParams(**(stem_params or {}))
 
@@ -241,6 +280,19 @@ class _TreeState:
         self.stems = [None] + [BreakableStem(env, apple_entity(k), params=p) for k in range(1, n)]
         self.objs = [env.scene[apple_entity(k)] for k in range(n)]
         self.trees: list[dict | None] = [None] * N
+
+    def engage(self, e: int, i: int, s: int, pos: torch.Tensor, quat: torch.Tensor, mass: float) -> None:
+        """(Re)attach entity e of env i to spot s at pose (pos, quat) [1, 3/4] world."""
+        idt = torch.tensor([i], device=pos.device)
+        stem = self.target_stem if e == 0 else self.stems[e]
+        if self.hang:
+            origin = stem.env.scene.env_origins[i:i + 1]
+            pivot = origin + self.spot_tip[i, s:s + 1]
+            rest = (self.spot_pos[i, s:s + 1] - self.spot_tip[i, s:s + 1]).norm(dim=-1)
+            stem.engage(idt, pos=pos, quat=quat, pivot_w=pivot, rest_len=rest)
+        else:
+            up = torch.tensor([[0.0, 0.0, 1.0]], device=pos.device)
+            stem.engage(idt, axis_w=self.spot_stem[i, s:s + 1], pos=pos, quat=quat, preload=mass * 9.81 * up)
 
     def current_spot(self, i: int) -> int:
         return int(self.order[i, min(int(self.cursor[i]), self.n - 1)])
@@ -384,7 +436,7 @@ def place_apple_tree(
     dev = env.device
     N = env.num_envs
     if not hasattr(env, "_tree"):
-        env._tree = _TreeState(env, n_apples, stem_params)
+        env._tree = _TreeState(env, n_apples, stem_params, hang=bool((spindle or {}).get("hang", False)))
         shoulder = robot.data.body_pos_w[0, robot.data.body_names.index(shoulder_body_name)] - env.scene.env_origins[0]
         env._shoulder_local_xyz = shoulder.clone()
         ws = None
@@ -398,11 +450,16 @@ def place_apple_tree(
         env._stem_anchor_pos = torch.zeros(N, 3, device=dev)
         env._stem_dir = torch.zeros(N, 3, device=dev)
         env._tree_segments = torch.full((N, 2 * n_apples + 2, 2, 3), 1.0e3, device=dev)
-        env._tree_radii = torch.tensor([stem_radius] * n_apples + [branch_radius] * n_apples + [trunk_radius] * 2,
+        # the two trunk segments: lower, upper (spindle trunk_radius_top, if given)
+        r_top = (spindle or {}).get("trunk_radius_top", trunk_radius)
+        env._tree_radii = torch.tensor([stem_radius] * n_apples + [branch_radius] * n_apples + [trunk_radius, r_top],
                                        device=dev)
         orig = env.scene.write_data_to_sim
 
         def write_with_stems():                       # every PHYSICS substep, before the wrenches go out
+            pre = getattr(env, "_tree_pre_apply", None)   # (trunk_collider sway) pivots follow the trunk
+            if pre is not None:
+                pre()
             env._tree.apply()
             orig()
 
@@ -415,10 +472,23 @@ def place_apple_tree(
     up = torch.tensor([0.0, 0.0, 1.0], device=dev)
     g = 9.81
 
+    spindle_all = spindle
     for i in ids:
         origin = env.scene.env_origins[i]
         idt = torch.tensor([i], device=dev)
         r = float(env._apple_radius[i])
+        spindle = spindle_all
+        if spindle_all is not None and spindle_all.get("kink_env"):
+            kz_ = spindle_all["kink_env"]
+            spindle = {k_: v_ for k_, v_ in spindle.items() if k_ != "kink_env"}
+            spindle["kink_fixed"] = float(kz_[i % len(kz_)])
+        if spindle_all is not None and spindle_all.get("radius_scale_env"):
+            # this env's own trunk radius (trunk_collider sway: each env spawns its own trunk)
+            sc_ = spindle_all["radius_scale_env"]
+            sc_ = float(sc_[i % len(sc_)])
+            spindle = {k_: v_ for k_, v_ in spindle.items() if k_ not in ("radius_scale_env", "kink_env")}
+            spindle["trunk_radius_top"] = spindle.get("trunk_radius_top", spindle["trunk_radius"]) * sc_
+            spindle["trunk_radius"] = spindle["trunk_radius"] * sc_
         if bool(T.retry_request[i]) and not new_tree_each_reset and T.trees[i] is not None:
             # another attempt at the same apple (it is still on its stem):
             # nothing moves, the bookkeeping below is refreshed
@@ -506,10 +576,18 @@ def place_apple_tree(
                         _set_translate(p, float(tree["trunk"][0]), float(tree["trunk"][1]), z)
             for k in range(n):
                 a, d, tip, L = tree["apple"][k], tree["stem_dir"][k], tree["tip"][k], tree["stem_len"][k]
+                if tree.get("hang", False):
+                    # the peduncle, apple top -> pivot on the bark; no branch (hidden: 1 mm at the pivot)
+                    uu = (tip - a) / max(float(np.linalg.norm(tip - a)), 1e-9)
+                    set_x_segment(stage, f"{ns}/{stem_prim(k)}", a + uu * r, tip)
+                    set_x_segment(stage, f"{ns}/{branch_prim(k)}", tip, tip + np.array([0.0, 0.0, 1e-4]), thickness=1e-3)
+                    continue
                 _set_cylinder(stage, f"{ns}/{stem_prim(k)}", a + d * (r + L / 2), math.atan2(d[1], d[0]), L)
                 tr = trunk_axis(tree, float(tip[2]))
                 if spindle is not None:                  # branch ends at the bark, not the axis
-                    tr = tr - d * spindle["trunk_radius"]
+                    above = float(tip[2]) > float(tree["kink"])
+                    tr = tr - d * (spindle.get("trunk_radius_top", spindle["trunk_radius"]) if above
+                                   else spindle["trunk_radius"])
                 b = tr - tip
                 _set_cylinder(stage, f"{ns}/{branch_prim(k)}", (tip + tr) / 2, math.atan2(b[1], b[0]),
                               float(np.linalg.norm(b)))
@@ -530,10 +608,7 @@ def place_apple_tree(
                 st[:, 7:] = 0.0
                 obj.write_root_state_to_sim(st, env_ids=idt)
                 # every fruit hangs on its own stem, the target included (no pin)
-                m = float(obj.cfg.spawn.mass_props.mass)
-                (T.stems[e] if e > 0 else T.target_stem).engage(
-                    idt, axis_w=T.spot_stem[i, s:s + 1], pos=st[:, :3], quat=st[:, 3:7],
-                    preload=(m * g * up).unsqueeze(0))
+                T.engage(e, i, s, st[:, :3], st[:, 3:7], float(obj.cfg.spawn.mass_props.mass))
         else:
             # next apple of the same tree: the fruit just handled stays where it is,
             # as the neighbour entity that hung at the next spot
@@ -566,12 +641,8 @@ def place_apple_tree(
             T.occupant[i, nxt], T.occupant[i, prev] = 0, e
             if prev_attached:
                 # the last target never came off: it hangs on as entity e
-                m = float(other.cfg.spawn.mass_props.mass)
-                T.stems[e].engage(idt, axis_w=T.spot_stem[i, prev:prev + 1], pos=s_t[:, :3], quat=s_t[:, 3:7],
-                                  preload=(m * g * up).unsqueeze(0))
-            m = float(target.cfg.spawn.mass_props.mass)
-            T.target_stem.engage(idt, axis_w=T.spot_stem[i, nxt:nxt + 1], pos=s_o[:, :3], quat=s_o[:, 3:7],
-                                 preload=(m * g * up).unsqueeze(0))
+                T.engage(e, i, prev, s_t[:, :3], s_t[:, 3:7], float(other.cfg.spawn.mass_props.mass))
+            T.engage(0, i, nxt, s_o[:, :3], s_o[:, 3:7], float(target.cfg.spawn.mass_props.mass))
             T.status[i, nxt] = TARGET
 
         # bookkeeping for the target, as randomize_tree_and_apple leaves it
@@ -585,7 +656,11 @@ def place_apple_tree(
 
         seg = torch.full((2 * n + 2, 2, 3), 1.0e3, device=dev)
         for j, k in enumerate(stems):
-            a = T.spot_pos[i, k] + T.spot_stem[i, k] * r
+            if T.hang:
+                a = T.spot_pos[i, k] + (T.spot_tip[i, k] - T.spot_pos[i, k]) / \
+                    (T.spot_tip[i, k] - T.spot_pos[i, k]).norm().clamp(min=1e-6) * r
+            else:
+                a = T.spot_pos[i, k] + T.spot_stem[i, k] * r
             seg[j] = torch.stack([a, T.spot_tip[i, k]])
             tip = T.spot_tip[i, k]
             seg[n + j] = torch.stack([tip, axis(tip[2])])
@@ -596,3 +671,30 @@ def place_apple_tree(
             seg[2 * n + 1] = torch.stack([axis(kink), axis(top)])
         env._tree_segments[i] = seg + origin
         T.next_request[i] = False
+
+
+def update_peduncle_visuals(env: "ManagerBasedRLEnv", env_ids) -> None:
+    """Hanging trees (spindle["hang"]): redraw every spot's peduncle from its
+    fruit's CURRENT pose -- to the pivot while attached, on the fruit after a
+    break, hidden for fruit taken off the tree by the bench (released, not
+    broken). USD writes: call it only for the envs being filmed."""
+    T = getattr(env, "_tree", None)
+    if T is None or not T.hang:
+        return
+    import omni.usd
+
+    stage = omni.usd.get_context().get_stage()
+    ends = {}
+    for e in range(T.n):
+        st = T.target_stem if e == 0 else T.stems[e]
+        a, b = st.peduncle_ends()
+        ends[e] = (a.cpu().numpy(), b.cpu().numpy(), (st.active | st.broken).cpu().numpy())
+    for i in env_ids:
+        o = env.scene.env_origins[i].cpu().numpy()
+        for s in range(T.n):
+            e = int(T.occupant[i, s])
+            a, b, shown = ends[e]
+            pa, pb = a[i] - o, b[i] - o
+            if not shown[i]:
+                pb = pa + np.array([0.0, 0.0, 1e-4])
+            set_x_segment(stage, f"/World/envs/env_{i}/{stem_prim(s)}", pa, pb, thickness=1.0 if shown[i] else 1e-3)
