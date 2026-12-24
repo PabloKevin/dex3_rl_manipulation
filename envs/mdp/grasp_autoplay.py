@@ -171,6 +171,29 @@ def _reach_obs(
 
         return torch.cat([_reach_obs(env, arm_cfg, robot_body_cfg, object_cfg, palm_local_offset, prev_raw_action,
                                      layout="arm_pose_v6", waist=waist), apt.obs_trunk(env)], dim=-1)
+    if layout in ("arm_pose_v8", "arm_pose_v6_belief"):
+        # AppleArmPose-v8 (envs/apple_arm_pose_v8_env_cfg.py): v6's 34 with goal_delta / goal_position from the
+        # REMEMBERED goal (no odometry: true goal + torso translation since the goal was set, arm_pose_v8), + the
+        # pelvis IMU (6) for v8. "arm_pose_v6_belief": the same remembered goal for a v6 / v6.5 policy (34).
+        from . import arm_pose as ap
+        from . import arm_pose_v8 as v8
+        from . import arm_pose_visible as apv
+
+        pk = waist["pocket_local"]
+        v8.update_belief(env, None)
+        parts = [
+            joint_pos_selected(env, arm_cfg),
+            joint_vel_selected(env, arm_cfg),
+            v8.obs_goal_delta_belief(env, pk),
+            v8.obs_goal_position_belief(env, pk),
+            ap.obs_goal_normal(env, pk),
+            ap.obs_goal_finger(env, pk),
+            apv.obs_finger_on(env),
+            prev_raw_action,
+        ]
+        if layout == "arm_pose_v8":
+            parts.append(v8.obs_imu(env))
+        return torch.cat(parts, dim=-1)
     if layout == "arm_pose_v6":
         # AppleArmPose-v6 (envs/apple_arm_pose_v6_env_cfg.py): 34 = the v5 37 without the via flag, the fruit
         # flag and the waist yaw -- arm pos / vel, goal - pocket, goal - shoulder, goal normal / finger in the
@@ -744,7 +767,7 @@ class ReachHandoffJointPositionAction(RateLimitedJointPositionAction):
                 from .arm_pose import waypoint_reach_step
 
                 waypoint_reach_step(self._env, ~phase.squeeze(-1), **self.cfg.reach_arm_pose)
-            elif self.cfg.reach_obs_layout in ("arm_pose_v5", "arm_pose_v6", "arm_pose_v7"):
+            elif self.cfg.reach_obs_layout in ("arm_pose_v5", "arm_pose_v6", "arm_pose_v7", "arm_pose_v8", "arm_pose_v6_belief"):
                 from .arm_pose_fruit import fruit_reach_step
 
                 fruit_reach_step(self._env, ~phase.squeeze(-1), **self.cfg.reach_arm_pose)

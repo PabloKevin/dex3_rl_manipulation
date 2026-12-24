@@ -64,6 +64,14 @@ p.add_argument("--speed", type=float, default=1.0,
 p.add_argument("--grip_n", type=float, default=20.0)
 p.add_argument("--grip_stop_n", type=float, default=30.0)
 p.add_argument("--grasp_s", type=float, default=4.0)
+p.add_argument("--close_delay_rand", type=float, nargs=2, default=None, metavar=("LO", "HI"),
+               help="(close-gate data, 2026-12-24) extra wait before the FIRST close of a tree, uniform in [LO, HI] s; "
+                    "logged with robot-available features at the close moment (IMU, arm encoders) -> CSV cg_*")
+p.add_argument("--close_gate", default=None,
+               help="(world-model close gate, 2026-12-24) JSON logistic model from logs/v7_work/close_gate.py: after the cup, close "
+                    "the first time P(success | IMU + encoder features, wait so far) >= its threshold, or at --close_gate_max")
+p.add_argument("--close_gate_max", type=float, default=1.5, help="longest extra wait the close gate may take, s")
+p.add_argument("--close_gate_thr", type=float, default=None, help="override the model's threshold")
 p.add_argument("--grasp_hold_s", type=float, default=2.0)
 p.add_argument("--close_speed", type=float, default=0.8, help="(scripted) finger closing speed, rad/s")
 p.add_argument("--close_force", type=float, default=1.0, help="(scripted) contact force that stops a finger, N")
@@ -123,6 +131,12 @@ p.add_argument("--perceived_apple", action="store_true",
                help="aim at the perceived apple (the world's camera-ray bias); default: the true centre (perfect "
                     "perception: the fruit then sits between all three fingers)")
 p.add_argument("--max_tries", type=int, default=3)
+p.add_argument("--mj_dump", default=None,
+               help="(MuJoCo validation bench, 2026-12-24) JSONL: per tree the scene (robot, trunk, apples + their stems, "
+                    "camera bias, basket) and the plan events (aim, walks, every arm-policy goal, states) -> mj_harvest/")
+p.add_argument("--retry_on_tree", type=int, default=0,
+               help="(with --one_try 1) after a miss with the apple still hanging, this many more tries at it")
+p.add_argument("--retry_min_left_s", type=float, default=20.0, help="(retry) only start a retry with this much time left")
 p.add_argument("--one_try", type=int, default=1,
                help="1: ONE harvest episode per env (deposit or miss), the video ends when every env is done")
 p.add_argument("--hand_friction", type=float, nargs=2, default=[1.2, 1.0],
@@ -211,7 +225,8 @@ p.add_argument("--stand_h", type=float, default=0.42, help="height of the box un
 p.add_argument("--open_s", type=float, default=0.8, help="the hand opens over this long at the basket (a snap-open "
                "flings the squeezed sim apple out)")
 # ── 2026-11-13: the retrained chain (AppleArmPose-v5 fruit reach, AppleGraspArmPose-v2 grasp, the aim map) ──
-p.add_argument("--arm_layout", choices=["v1", "v5", "v6", "v65", "v7"], default="v1",
+p.add_argument("--belief_goal", type=int, default=None, help="1: the arm policy sees the REMEMBERED goal (no odometry: true goal + torso translation since the goal was set; envs/mdp/arm_pose_v8.py). Default: on for --arm_layout v8, off otherwise")
+p.add_argument("--arm_layout", choices=["v1", "v5", "v6", "v65", "v7", "v8"], default="v1",
                help="v5: --arm_policy is an AppleArmPose-v5 export (37 inputs: + fruit flag + waist yaw; the robot's "
                     "shoulder-roll limit); the apple goal is a FRUIT goal")
 p.add_argument("--stage", choices=["stop", "via", "none"], default="stop",
@@ -418,7 +433,15 @@ p.add_argument("--stop_after_pull", action="store_true",
 p.add_argument("--apple_r_mm", type=float, default=None, help="every apple this radius (mm) instead of 32-48 at random")
 AppLauncher.add_app_launcher_args(p)
 args = p.parse_args()
-_V6 = args.arm_layout in ("v6", "v65", "v7")     # v65: v6 inputs retrained on the staked tree; v7: + trunk bearing
+_V6 = args.arm_layout in ("v6", "v65", "v7", "v8")
+if args.belief_goal is None:
+    args.belief_goal = int(args.arm_layout == "v8")
+if args.arm_layout == "v8":
+    REACH_LAYOUT = "arm_pose_v8"
+elif args.arm_layout in ("v6", "v65") and args.belief_goal:
+    REACH_LAYOUT = "arm_pose_v6_belief"
+else:
+    REACH_LAYOUT = {"v5": "arm_pose_v5", "v6": "arm_pose_v6", "v65": "arm_pose_v6", "v7": "arm_pose_v7"}.get(args.arm_layout, "arm_pose")     # v65: v6 inputs retrained on the staked tree; v7: + trunk bearing
 if args.stage_back is None:
     args.stage_back = 0.12 if _V6 else 0.0
 if args.ready_back is None:
@@ -463,7 +486,7 @@ REACH_HAND = HC["reach_hand"]
 # arm_pose_io / toy_arm_pose / toy_harvest constants
 STAGE_RADIUS, MIN_STAGE_BACK = 0.24, 0.08
 STAGE_ADV_D, STAGE_ADV_DEG, STAGE_ADV_S = 0.05, 30.0, 2.4
-FRUIT_LAYOUT = args.arm_layout in ("v5", "v6", "v65", "v7")      # v5 / v6: fruit-aware arm policies (v6: 34 inputs, no flags)
+FRUIT_LAYOUT = args.arm_layout in ("v5", "v6", "v65", "v7", "v8")      # v5 / v6: fruit-aware arm policies (v6: 34 inputs, no flags)
 WAYPOINT_TIMEOUT = (5.0 if FRUIT_LAYOUT else 4.0) / args.speed     # the policies' own goal budgets
 TRACK = dict(pos_tol=0.02, ang_tol_deg=15.0, finger_tol_deg=25.0, speed_tol=0.08, hold_time=0.2,
              via_pos_tol=0.03, via_ang_tol_deg=25.0)
@@ -492,7 +515,7 @@ if NEW_CHAIN:
     else:
         cfg.actions.right_arm.reach_policy_path = args.arm_policy
         if _V6:
-            cfg.actions.right_arm.reach_obs_layout = "arm_pose_v7" if args.arm_layout == "v7" else "arm_pose_v6"
+            cfg.actions.right_arm.reach_obs_layout = REACH_LAYOUT
     cfg.events.arm_ready_start = AppleGraspArmPoseEnvCfg().events.arm_ready_start
     cfg.actions.right_arm.scale = 0.05                     # this script drives the arm through that action (the task: 0)
     cfg.events.camera_tracking_reset.params["frozen_prob"] = 0.0 if args.track else 1.0
@@ -705,6 +728,8 @@ if os.environ.get("ARM_TRACE"):                          # debug: "env,t0,t1" ->
 LOCO = None
 if args.loco:
     LOCO = LEGP.LegPolicyLoco(robot, args.loco, N, dev, dt=dt, mask=args.loco_mask) if LEGPOL else ULOCO.UnitreeLoco(robot, args.loco, N, dev)
+    _wj = [robot.joint_names.index(j) for j in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")]
+    print(f"[harvest sim] loco waist kp {robot.data.joint_stiffness[0, _wj].tolist()} kd {robot.data.joint_damping[0, _wj].tolist()}", flush=True)
     LEFT_ARM_IDS = [robot.joint_names.index(n) for n in robot.joint_names if n.startswith("left_") and
                     any(j in n for j in ("shoulder", "elbow", "wrist"))]
     LOCO.cmd[:, :3] = torch.tensor(args.loco_cmd, device=dev)
@@ -1104,6 +1129,10 @@ def note(i, msg):
 
 
 def go(i, s):
+    if args.mj_dump:
+        mj_event(i, "state", s=int(s), name=NAMES[int(s)],
+                 q=robot.data.joint_pos[i], root_pos=robot.data.root_pos_w[i], root_quat=robot.data.root_quat_w[i],
+                 h_cmd=h_cmd[i] if isinstance(h_cmd[i], torch.Tensor) else None, w_cmd=w_cmd[i])
     if IK and s == S_RETURN:
         ik_start_return(i)
     elif IK and s != S_APPROACH:
@@ -1138,6 +1167,7 @@ def chain_step(i):
 
 
 def set_goal(i, g):
+    mj_goal(i, g)
     name, tgt, nrm, fin, fon, via, adv = g
     P.target[i], P.normal[i], P.finger[i] = tgt, nrm, fin
     P.finger_on[i], P.via[i] = fon, via
@@ -1330,6 +1360,7 @@ def twist_target(ids):
 
 
 def start_waist(i, target):
+    mj_event(i, "waist", target=target)
     w0 = float(w_cmd[i])
     d = abs(target - w0)
     w_move[i] = (w0, target, max(0.6, 1.875 * d / WAIST_SPEED))
@@ -1373,6 +1404,7 @@ def weaken_target(i):
         T().target_stem.f_break[i] = lo + (hi - lo) * float(torch.rand(1))
         lo, hi = args.target_bend
         T().target_stem.m_bend_break[i] = lo + (hi - lo) * float(torch.rand(1))
+        mj_event(i, "weaken", f_break=T().target_stem.f_break[i], m_bend_break=T().target_stem.m_bend_break[i])
 
 
 def park_apples():
@@ -1437,6 +1469,7 @@ def begin_apple(i, new_tree):
                           x_sh=round(float(rel_[0]), 4), y_sh=round(float(rel_[1]), 4), z_sh=round(float(rel_[2]), 4),
                           dist_sh=round(float(rel_.norm()), 4), seen=int(seen), control=args.control, arm_layout=args.arm_layout,
                           grasp_style=args.grasp_style)
+        mj_scene(i)
         walk_n[i] = 0
         wk[i] = None
         home_xy[i] = robot.data.root_pos_w[i, :2].clone()
@@ -1627,6 +1660,7 @@ def plan_step(i):
 def start_walk(i, dx, dy, then, why):
     """OPEN-LOOP velocity walk of (dx, dy) m in the pelvis frame (the real SetVelocity): one speed for both axes so
     the path is straight, smooth ramps; -> S_WALK"""
+    mj_event(i, "walk", dx=dx, dy=dy, then=then)
     L = math.hypot(dx, dy)
     _, yaw0 = pelvis_axes(i, torch.zeros(3, device=dev))
     c, s_ = math.cos(yaw0), math.sin(yaw0)
@@ -1720,6 +1754,36 @@ def start_escape(i):
 wk = [None] * N
 home_xy = torch.zeros(N, 2, device=dev)
 CL0 = [None] * N                                   # close-phase reference (base xy, pocket, gravity) per env
+GY_HIST = torch.zeros(N, 15, device=dev)          # |pelvis gyro| of the last 15 steps (0.3 s): close-gate features
+CGATE = None
+if args.close_gate:
+    import json as _json
+    CGATE = _json.load(open(args.close_gate))
+    if args.close_gate_thr is not None:
+        CGATE["thr"] = args.close_gate_thr
+    print(f"[harvest sim] close gate {args.close_gate}: features {CGATE['features']}, thr {CGATE['thr']}, max wait {args.close_gate_max} s")
+
+
+def cg_feats(i, t, wait_s):
+    """Close-gate features: only what the robot measures (pelvis IMU, arm/waist encoders, time)."""
+    _g = robot.data.projected_gravity_b[i]
+    _g0 = G_PRE[i] if G_PRE[i] is not None else _g
+    return dict(
+        cg_delay_s=float(wait_s), cg_t_pre=float(t),
+        cg_tilt_deg=math.degrees(math.acos(float((-_g[2]).clamp(-1, 1)))),
+        cg_dtilt_deg=math.degrees(math.acos(float((_g * _g0).sum().clamp(-1, 1)))),
+        cg_gyro_now=float(GY_HIST[i, -1]), cg_gyro_max=float(GY_HIST[i].max()), cg_gyro_mean=float(GY_HIST[i].mean()),
+        cg_armvel=float(robot.data.joint_vel[i, arm_ids].norm()),
+        cg_waist_deg=math.degrees(float(robot.data.joint_pos[i, robot.joint_names.index("waist_yaw_joint")])))
+
+
+def cg_prob(f):
+    z = CGATE["b"] + sum(w * (f[k] - m) / sd for k, w, m, sd in zip(CGATE["features"], CGATE["w"], CGATE["mean"], CGATE["std"]))
+    return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+
+
+G_PRE = [None] * N                                 # pelvis gravity at the first PREGRASP step of the tree
+CG_DELAY = [0.0] * N                               # this tree's extra close wait (--close_delay_rand)
 hold_xy = torch.zeros(N, 2, device=dev)            # (--loco *.npz, --loco_hold) where the base is kept between walks
 hold_yaw = torch.zeros(N, device=dev)
 hold_set = torch.zeros(N, dtype=torch.bool, device=dev)
@@ -1765,6 +1829,16 @@ def fail(i, why):
 
 
 def finish_fail(i):
+    if args.one_try and args.retry_on_tree > 0:
+        # (2026-12-24) the apple is still hanging (on the robot: the head camera sees it again once the arm is home):
+        # go once more for it, with a fresh detection, while the tree's time budget lasts
+        on_tree = bool(T().target_stem.active[i]) and not bool(T().target_stem.broken[i])
+        ep_info[i].setdefault("try1_outcome", outcome[i][:60])
+        if on_tree and tries[i] <= args.retry_on_tree and sim_t < args.max_s - args.retry_min_left_s:
+            note(i, f"RETRY {tries[i]}: the apple is still on the tree ({outcome[i][:60]})")
+            ep_info[i]["tries"] = tries[i] + 1
+            begin_apple(i, new_tree=False)
+            return
     if args.one_try:
         note(i, "episode over (miss)")
         go(i, S_DONE)
@@ -1777,6 +1851,84 @@ def finish_fail(i):
         T().new_tree[i] = True
         T().next_request[i] = True
         go(i, S_START)
+
+
+# ── MuJoCo validation dump (--mj_dump) ──
+def _l(x, nd=5):
+    if isinstance(x, torch.Tensor):
+        x = x.detach().cpu().numpy()
+    if isinstance(x, np.ndarray):
+        return np.round(x.astype(float), nd).tolist()
+    if isinstance(x, (float, np.floating)):
+        return round(float(x), nd)
+    if isinstance(x, (bool, np.bool_)):
+        return bool(x)
+    if isinstance(x, (int, np.integer)):
+        return int(x)
+    if isinstance(x, (list, tuple)):
+        return [_l(v, nd) for v in x]
+    return x
+
+
+MJREC = []                                         # (t, joint targets [N, J], walker cmd [N, 3], root pos, root quat, apple, q)
+
+
+def mj_event(i, kind, **kw):
+    if not args.mj_dump:
+        return
+    ev = ep_info[i].setdefault("_mj", [])
+    ev.append(dict(t=round(float(sim_t), 3), kind=kind, **{k: _l(v) for k, v in kw.items()}))
+
+
+def _stem_dump(stem, i):
+    keys = ["pivot", "pivot0", "l0", "t_rest", "u0", "stem_b", "quat0", "axis", "end_local", "k_pull", "k_lat", "k_bend",
+            "k_twist", "c_pull", "c_bend", "c_twist", "f_break", "m_bend_break", "m_twist_break", "rest_force", "active",
+            "broken", "pend"]
+    return {k: _l(getattr(stem, k)[i]) for k in keys if hasattr(stem, k)}
+
+
+def mj_scene(i):
+    if not args.mj_dump:
+        return
+    Tt = T()
+    org = env.scene.env_origins[i]
+    sc = dict(origin=_l(org), root_pos=_l(robot.data.root_pos_w[i]), root_quat=_l(robot.data.root_quat_w[i]),
+              joint_names=list(robot.joint_names), joint_pos=_l(robot.data.joint_pos[i]),
+              waist_yaw=_l(w_ep[i]), meas_bias=_l(meas_bias[i]) if isinstance(meas_bias[i], torch.Tensor) else [0.0, 0.0, 0.0],
+              apple_radius=_l(env._apple_radius[i]) if isinstance(getattr(env, "_apple_radius", None), torch.Tensor) else 0.04,
+              trunk_base=_l(Tt.trunk[i]), trunk_kink=_l(Tt.trunk_kink[i]), trunk_lean=_l(Tt.trunk_lean[i]),
+              basket_local=_l(B_LOCAL) if B_LOCAL is not None else None,
+              basket=dict(center_xy=list(bk.CENTER_XY), stand_size=list(bk.STAND_SIZE), stand_style=bk.STAND_STYLE,
+                          floor_z=bk.FLOOR_Z, rim_z=bk.RIM_Z, inner_r=bk.INNER_RADIUS, depth=bk.DEPTH,
+                          floor_t=bk.FLOOR_THICKNESS, slat_n=bk.SLAT_COUNT, slat_w=bk.SLAT_WIDTH, slat_t=bk.SLAT_THICKNESS,
+                          ring_h=bk.RING_HEIGHT, table_top=bk.TABLE_TOP, leg_r=bk.TABLE_LEG_R),
+              apples=[])
+    S_ = getattr(env, "_sway", None)
+    if S_ is not None:
+        sc["sway"] = dict(scale=_l(S_.scale[i]), H=_l(S_.H[i]), k=_l(S_.k[i]), zeta=_l(S_.zeta[i]),
+                          r_low=_l(TKC.SWAY_CFG["r_low"]), r_top=_l(TKC.SWAY_CFG["r_top"]),
+                          p_low=_l(S_.p_low[i]), q_top=_l(S_.q_top[i]))
+    for k in range(Tt.n):
+        o = Tt.objs[k]
+        stem = Tt.target_stem if k == 0 else Tt.stems[k]
+        try:
+            _m = float(o.root_physx_view.get_masses()[i].sum())
+        except Exception:
+            _m = 0.15
+        sc["apples"].append(dict(entity=k, pos=_l(o.data.root_pos_w[i]), quat=_l(o.data.root_quat_w[i]), mass=round(_m, 4),
+                                 parked=bool(parked[i, k]) if k > 0 else False, stem=_stem_dump(stem, i)))
+    ep_info[i]["_mj_scene"] = sc
+    ep_info[i]["_mj"] = []
+
+
+def mj_goal(i, g):
+    if not args.mj_dump:
+        return
+    name, tgt, nrm, fin, fon, via, adv = g
+    tp_, tq_, sh_ = frames()
+    mj_event(i, "goal", name=name, target=tgt, normal=nrm, finger=fin, finger_on=fon, via=via, adv=adv,
+             torso_pos=tp_[i], torso_quat=tq_[i], root_pos=robot.data.root_pos_w[i], root_quat=robot.data.root_quat_w[i],
+             apple=apple.data.root_pos_w[i], aim=aim_point(i), waist=w_cmd[i])
 
 
 # ── video ──
@@ -2481,7 +2633,7 @@ while app.is_running():
             if args.arm_layout == "v7":
                 fill_trunk_obs()
             ro = ga._reach_obs(env, arm._reach_arm_cfg, arm._palm_cfg, arm._apple_cfg, arm.cfg.palm_local_offset,
-                               prev_raw, layout={"v5": "arm_pose_v5", "v6": "arm_pose_v6", "v65": "arm_pose_v6", "v7": "arm_pose_v7"}.get(args.arm_layout, "arm_pose"),
+                               prev_raw, layout=REACH_LAYOUT,
                                waist={"pocket_local": POCKET})
             raw = arm_pol(ro)
             desired = torch.clamp(raw * 0.5 + ARM_DEFAULT, CLIP_LO, CLIP_HI)
@@ -2542,6 +2694,11 @@ while app.is_running():
         if LEGPOL and args.loco_hold > 0:
             station_keep()
         obs, _, term, trunc, _ = step_env(a)
+        if args.mj_dump:                                # every command this step (applied targets + walker command)
+            MJREC.append((float(sim_t), robot.data.joint_pos_target.detach().cpu().numpy().astype(np.float32),
+                          (LOCO.cmd[:, :3] if LOCO is not None else torch.zeros(N, 3, device=dev)).cpu().numpy().astype(np.float32),
+                          robot.data.root_pos_w.cpu().numpy().astype(np.float32), robot.data.root_quat_w.cpu().numpy().astype(np.float32),
+                          apple.data.root_pos_w.cpu().numpy().astype(np.float32), robot.data.joint_pos.cpu().numpy().astype(np.float32)))
         if LOCO is not None:
             _rz = robot.data.root_pos_w[:, 2]
             _tilt = torch.rad2deg(torch.acos((-robot.data.projected_gravity_b[:, 2]).clamp(-1.0, 1.0)))
@@ -2608,8 +2765,11 @@ while app.is_running():
                         D_["grip"] = 1
                         note(k, f"GRASPING THE TRUNK (thumb + fingers on it, {fs:.1f} N)")
         _pk_cl = pocket_now()[0]
+        GY_HIST = torch.cat([GY_HIST[:, 1:], robot.data.root_ang_vel_b.norm(dim=-1, keepdim=True)], dim=1)
         for k in range(N):
             sk = int(st[k])
+            if sk == S_PREGRASP and G_PRE[k] is None and not ep_info[k].get("cl_done"):
+                G_PRE[k] = robot.data.projected_gravity_b[k].clone()
             # close-phase stability (first PREGRASP + GRASP of the tree): base / pocket motion in the world, torso tilt
             E_ = ep_info[k]
             if sk in (S_PREGRASP, S_GRASP) and not E_.get("cl_done"):
@@ -3025,7 +3185,21 @@ while app.is_running():
                         h_cmd[i] = H_CUP
                         go(i, S_PREGRASP)
             elif s == S_PREGRASP:
-                if t >= (0.1 if (LEARNED and args.reach_hand == "cup") else float(REACH_HAND.get("cup_s", 1.0))):
+                _cg_first = (args.close_delay_rand is not None or CGATE is not None) and "cg_delay_s" not in ep_info[i]
+                _cup_s = 0.1 if (LEARNED and args.reach_hand == "cup") else float(REACH_HAND.get("cup_s", 1.0))
+                if _cg_first and t < dt * 1.5 and args.close_delay_rand is not None:
+                    CG_DELAY[i] = float(np.random.default_rng((args.seed, i, 7)).uniform(*args.close_delay_rand))
+                if _cg_first and CGATE is not None:     # the gate decides the wait: close when the model is confident
+                    _w = max(0.0, float(t) - _cup_s)
+                    _go = t >= _cup_s and (_w >= args.close_gate_max or cg_prob(cg_feats(i, t, _w)) >= CGATE["thr"])
+                else:
+                    _go = t >= _cup_s + (CG_DELAY[i] if _cg_first else 0.0)
+                if _go:
+                    if _cg_first:                       # close-gate features: what the robot itself measures right now
+                        _f = cg_feats(i, t, max(0.0, float(t) - _cup_s) if CGATE is not None else CG_DELAY[i])
+                        ep_info[i].update({k: round(v, 4) for k, v in _f.items()})
+                        if CGATE is not None:
+                            ep_info[i]["cg_p"] = round(cg_prob(_f), 4)
                     note(i, f"GRASP ({args.grasp}) after the cup {where(i)}")
                     grip_since[i] = float("nan")
                     held_since[i] = float("nan")
@@ -3591,7 +3765,7 @@ if args.csv:
             "roll_broke_s", "roll_deg2", "roll_room_deg", "roll_axis_dot", "deposited", "outcome",
             "appr_frames", "appr_det", "appr_occl", "appr_out", "appr_push_cm", "appr_push_stage_cm", "appr_end_cm", "ready_push_cm",
             "apple_r_mm", "close_q_t1", "close_q_t2", "close_q_i1", "close_pad_t1", "close_pad_t2", "close_off_cm",
-            "regrasps", "walks", "walk1_cm", "walk1_err_cm", "walk2_cm", "walk2_err_cm", "walkback_err_cm", "fell", "cl_base_cm", "cl_pocket_cm", "cl_tilt_deg", "cl_gyro", "loco_tilt_max_deg", "loco_drift_max_cm", "loco_yaw_max_deg", "loco_z_min", "twist_deg", "twist_s", "twist_joint_rad", "twist_broke_s", "body_skips", "push_seated", "push_y0_cm", "push_y1_cm", "curl_why", "curl_palm_n", "curl_y0_cm", "curl_y1_cm",
+            "regrasps", "walks", "walk1_cm", "walk1_err_cm", "walk2_cm", "walk2_err_cm", "walkback_err_cm", "fell", "cl_base_cm", "cl_pocket_cm", "cl_tilt_deg", "cl_gyro", "cg_delay_s", "cg_t_pre", "cg_tilt_deg", "cg_dtilt_deg", "cg_gyro_now", "cg_gyro_max", "cg_gyro_mean", "cg_armvel", "cg_waist_deg", "cg_p", "tries", "try1_outcome", "loco_tilt_max_deg", "loco_drift_max_cm", "loco_yaw_max_deg", "loco_z_min", "twist_deg", "twist_s", "twist_joint_rad", "twist_broke_s", "body_skips", "push_seated", "push_y0_cm", "push_y1_cm", "curl_why", "curl_palm_n", "curl_y0_cm", "curl_y1_cm",
             "curl_x0_cm", "curl_x1_cm", "curl_z1_cm", "curl_stalled", "curl_dq",
             "fail_state", "fail_t", "reach_err_cm", "grip_detach_N", "grip_min_transport_N", "land_cm", "t_deposited",
             "t_escape", "t_walk", "t_reach", "t_grasp", "t_twist", "t_detach", "t_transport", "t_active",
@@ -3647,6 +3821,42 @@ if args.csv:
                                                               for n in D_["links"])))
             wr.writerow({**ep_info[i], "deposited": int(deposited[i]),
                          "outcome": "deposited" if deposited[i] else (outcome[i] or NAMES[int(st[i])])})
+if args.mj_dump:
+    import json as _json
+    os.makedirs(os.path.dirname(os.path.abspath(args.mj_dump)), exist_ok=True)
+    with open(args.mj_dump, "a") as fh:
+        for i in range(N):
+            if "_mj_scene" not in ep_info[i]:
+                continue
+            fh.write(_json.dumps(dict(seed=args.seed, env=i, deposited=int(deposited[i]),
+                                      outcome="deposited" if deposited[i] else (outcome[i] or NAMES[int(st[i])]),
+                                      scene=ep_info[i]["_mj_scene"], events=ep_info[i].get("_mj", []),
+                                      info={k: v for k, v in ep_info[i].items() if not k.startswith("_")})) + "\n")
+    if MJREC:
+        _np = os.path.splitext(args.mj_dump)[0] + f"_seed{args.seed}.npz"
+        np.savez_compressed(_np, t=np.array([r[0] for r in MJREC], np.float32), tgt=np.stack([r[1] for r in MJREC]),
+                            cmd=np.stack([r[2] for r in MJREC]), root=np.stack([r[3] for r in MJREC]),
+                            root_q=np.stack([r[4] for r in MJREC]), apple=np.stack([r[5] for r in MJREC]),
+                            q=np.stack([r[6] for r in MJREC]), joint_names=np.array(robot.joint_names),
+                            stiffness=robot.data.joint_stiffness[0].cpu().numpy(), damping=robot.data.joint_damping[0].cpu().numpy(),
+                            effort=robot.data.joint_effort_limits[0].cpu().numpy() if hasattr(robot.data, "joint_effort_limits") else np.zeros(1),
+                            armature=robot.data.joint_armature[0].cpu().numpy() if hasattr(robot.data, "joint_armature") else np.zeros(1),
+                            origins=env.scene.env_origins.cpu().numpy(), physics_dt=env.physics_dt, dt=dt,
+                            arm_names=np.array(arm_names), arm_default=ARM_DEFAULT.reshape(-1, AD)[0].cpu().numpy(),
+                            obs_arm_names=np.array([robot.joint_names[j] for j in arm._reach_arm_cfg.joint_ids]),
+                            obs_arm_default=robot.data.default_joint_pos[0, arm._reach_arm_cfg.joint_ids].cpu().numpy(),
+                            clip_lo=CLIP_LO.cpu().numpy(), clip_hi=CLIP_HI.cpu().numpy(), vmax=ARM_VMAX, amax=ARM_AMAX,
+                            speed=args.speed, pocket=np.array(POCKET, np.float32), arm_policy=str(args.arm_policy),
+                            reach_layout=str(REACH_LAYOUT), belief_goal=int(args.belief_goal),
+                            hand_names=np.array(hand_names), h_cup=H_CUP.cpu().numpy(), h_open=H_OPEN.cpu().numpy(),
+                            h_dir=_dir.cpu().numpy(), h_goal=_goal.cpu().numpy(), close_mode=str(args.close_mode),
+                            sync_s=args.sync_s, sync_over=args.sync_over, sync_preload=args.sync_preload,
+                            sync_r_noise=args.sync_r_noise, thumb_tip_extra=args.thumb_tip_extra,
+                            thumb_tip_small_r=args.thumb_tip_small_r, wrap_touch_n=args.wrap_touch_n,
+                            wrap_stall=args.wrap_stall, wrap_max_lag=args.wrap_max_lag, close_speed=args.close_speed,
+                            pocket_pose=np.array([POCKET_POSE[n] for n in ("thumb_1", "thumb_2", "index_0", "index_1", "middle_0", "middle_1")]))
+        print(f"[harvest sim] MuJoCo command record -> {_np}", flush=True)
+    print(f"[harvest sim] MuJoCo dump -> {args.mj_dump}", flush=True)
 if args.diag:
     print(f"[diag] waist term in the arm action: {getattr(arm, '_waist_id', None) is not None}")
     print(f"{'state':12s} {'max|qd|':>8s} {'max lag':>8s} {'waist err':>9s}  palm path/disp per segment (cm)")

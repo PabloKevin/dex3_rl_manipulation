@@ -597,3 +597,11 @@ class AppleGraspArmPoseV3PPORunnerCfg(AppleGraspArmPoseV2PPORunnerCfg):
         super().__post_init__()
         self.algorithm.entropy_coef = 0.0005
         self.algorithm.gamma = 0.995
+
+
+@configclass
+class AppleArmPoseV8PPORunnerCfg(AppleArmPoseV6PPORunnerCfg):
+    """AppleArmPose-v8: v6.5 on the free base with the fine-tuned HAU leg policy, + 6 IMU inputs, fine-tuned from
+    v6.5's final model with 6 zero input columns (logs/rsl_rl/apple_arm_pose_v8/warmstart_v65/model_0.pt). Own log folder."""
+    experiment_name = "apple_arm_pose_v8"
+    max_iterations = 800

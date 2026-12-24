@@ -884,3 +884,14 @@ for _id, _env, _run in (("AppleArmPose-v65", AppleArmPoseV65EnvCfg, AppleArmPose
         kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": _run},
         disable_env_checker=True,
     )
+
+
+# v8: the v6.5 reach on a free base held by the fine-tuned HAU leg policy (g1_legft), + pelvis IMU inputs,
+# remembered goal without odometry, 2026-12-24 (apple_arm_pose_v8_env_cfg.py)
+from .apple_arm_pose_v8_env_cfg import AppleArmPoseV8EnvCfg, AppleArmPoseV8EnvCfg_PLAY
+from .agents.rsl_rl_ppo_cfg import AppleArmPoseV8PPORunnerCfg
+
+for _id, _env in (("AppleArmPose-v8", AppleArmPoseV8EnvCfg), ("AppleArmPose-Play-v8", AppleArmPoseV8EnvCfg_PLAY)):
+    gym.register(id=_id, entry_point="isaaclab.envs:ManagerBasedRLEnv",
+                 kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": AppleArmPoseV8PPORunnerCfg},
+                 disable_env_checker=True)
