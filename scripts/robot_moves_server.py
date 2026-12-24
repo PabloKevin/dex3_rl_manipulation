@@ -11,6 +11,14 @@ lacks them. One JSON request per line, one JSON reply per line:
   {"op": "twist", "q0": [7], "waist": [3], "hand": [7] | null}           -> {"deg", "pts" | null, "why"}
         ToyHarvest.twist's choice: twist_plan at +-deg then +-min_deg, the most joint room, body-checked
 
+  {"op": "grasp_plan", "target": [3], "neighbours": [[3]...], "radius": m, "attempts": n, "standoff": m}
+        -> {"ok", "cands": [{"waist", "wps": [[7]...], "q", "el", "az", "why"}], "why"}
+        the ORIGINAL control (g1_fruits_picker, IK baseline of the bench): grasp_policy.top_grasps with the TREE
+        policy (horizontal palm-first reach, free roll, the "level" approach variants, waist yaw, neighbour
+        clearance), grasp_planner.descent_q_waypoints (standoff -> fruit, roll free until contact), the body
+        cover on the joint path; target / neighbours in the torso frame AT WAIST 0, like the SM
+  {"op": "fk", "q": [7]}  -> {"p": [3], "R": [[3]x3]}  the picker's PoE wrist pose (torso frame, waist 0)
+
 Arm joints in the robot's order (shoulder pitch, roll, yaw, elbow, wrist roll, pitch, yaw); hand in R.DEX3_ORDER.
 """
 from __future__ import annotations
@@ -75,6 +83,44 @@ def twist(q0, waist, hand):
     return dict(deg=d, pts=[list(map(float, p)) for p in pts], why="ok", worst=c["worst"])
 
 
+def grasp_plan(target, neighbours, radius, attempts=3, standoff=0.09):
+    import grasp_policy as GP
+    from grasp_planner import GraspCommand, descent_q_waypoints
+    from scipy.spatial.transform import Rotation as Rot
+    tp = np.asarray(target, float).reshape(3)
+    nb = [(np.asarray(p, float).reshape(3), "red_apple") for p in neighbours]
+    cands = GP.top_grasps(tp, nb, arm="right", use_waist=True, policy=GP.TreeReachPolicy(), radius=float(radius),
+                          obstacles=[], n=int(attempts))
+    out, whys = [], []
+    for rpy, info in cands:
+        R_ = Rot.from_euler("zyx", [rpy[2], rpy[1], rpy[0]]).as_matrix()
+        tt = np.asarray(info["target_torso"], float)
+        gc = GraspCommand(ok=True, side=info["arm"], waist_rad=float(info["waist_rad"]), rpy=np.asarray(rpy, float),
+                          p_wrist=np.asarray(info.get("p_wrist", tt - R_ @ G.PALM_CONTACT), float),
+                          approach=np.asarray(info["approach"], float), target_torso=tt,
+                          q=np.asarray(info["q"], float), margin_deg=float(info["margin_deg"]),
+                          crowded=bool(info["crowded"]), policy=str(info.get("policy", "")))
+        el, az = float(info.get("approach_el_deg", 0.0)), float(info.get("approach_az_deg", 0.0))
+        wps = descent_q_waypoints(gc, standoff_m=float(standoff))
+        if wps is None:
+            whys.append(f"el {el:+.0f} az {az:+.0f}: no IK along the descent")
+            continue
+        traj = T.joint_path_traj([np.asarray(q, float) for q in wps], 0.5)
+        c = check(traj, [float(gc.waist_rad), 0.0, 0.0], None)
+        if not c["ok"]:
+            whys.append(f"el {el:+.0f} az {az:+.0f}: the descent hits the body ({c['worst'] * 100:+.1f} cm)")
+            continue
+        out.append(dict(waist=float(gc.waist_rad), wps=[list(map(float, q)) for q in wps], q=list(map(float, gc.q)),
+                        el=el, az=az, crowded=bool(info["crowded"]), approach=list(map(float, gc.approach)),
+                        body=float(c["worst"])))
+    return dict(ok=bool(out), cands=out, why="; ".join(whys) if whys else ("ok" if out else "no reachable tree pose"))
+
+
+def fk(q):
+    Tm = A.fk(np.asarray(q, float))
+    return dict(p=list(map(float, Tm[:3, 3])), R=[list(map(float, r)) for r in Tm[:3, :3]])
+
+
 def main():
     print(json.dumps({"ready": True, "dt": R.DT}), flush=True)
     for line in sys.stdin:
@@ -90,6 +136,11 @@ def main():
                 out = check(m["traj"], m["waist"], m.get("hand"))
             elif op == "twist":
                 out = twist(m["q0"], m["waist"], m.get("hand"))
+            elif op == "grasp_plan":
+                out = grasp_plan(m["target"], m.get("neighbours", []), float(m.get("radius", 0.04)),
+                                 int(m.get("attempts", 3)), float(m.get("standoff", 0.09)))
+            elif op == "fk":
+                out = fk(m["q"])
             else:
                 out = {"error": f"unknown op {op}"}
         except Exception as e:  # noqa: BLE001

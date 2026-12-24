@@ -46,11 +46,28 @@ class AimMap:
         self.yaw_range = data.get("yaw_range_deg", (-45.0, 15.0))
         self.meta = {k: v for k, v in data.items() if k not in ("state_dict",)}
 
+    @property
+    def trunk_aware(self) -> bool:
+        """the map also takes the trunk's bearing (scripts/build_aim_map_trunk.py, 2026-12-23)"""
+        return len(self.meta.get("features", [])) == 8
+
     @torch.no_grad()
-    def q(self, rel: torch.Tensor, heading: torch.Tensor, tilt: torch.Tensor, yaw: torch.Tensor) -> torch.Tensor:
-        """[...] success probability. rel [..., 3] goal - right shoulder (torso frame), angles in rad."""
+    def q(self, rel: torch.Tensor, heading: torch.Tensor, tilt: torch.Tensor, yaw: torch.Tensor,
+          beta: torch.Tensor | None = None) -> torch.Tensor:
+        """[...] success probability. rel [..., 3] goal - right shoulder (torso frame), angles in rad. beta [...]
+        (trunk-aware maps): the trunk's bearing from the apple relative to the horizontal waist-axis -> apple
+        direction (rad, + = counter-clockwise seen from above); None = unknown: the mean over 8 bearings."""
         x = torch.cat([rel, heading.unsqueeze(-1), tilt.unsqueeze(-1), yaw.unsqueeze(-1)], dim=-1)
-        return torch.sigmoid(self.net((x - self.mean) / self.std)).squeeze(-1)
+        if not self.trunk_aware:
+            return torch.sigmoid(self.net((x - self.mean) / self.std)).squeeze(-1)
+        if beta is None:
+            out = 0.0
+            for k in range(8):
+                bk = torch.full_like(heading, 2 * math.pi * k / 8)
+                out = out + self.q(rel, heading, tilt, yaw, bk) / 8
+            return out
+        xb = torch.cat([x, torch.cos(beta).unsqueeze(-1), torch.sin(beta).unsqueeze(-1)], dim=-1)
+        return torch.sigmoid(self.net((xb - self.mean) / self.std)).squeeze(-1)
 
     def sees(self, p_torso: torch.Tensor) -> torch.Tensor:
         """[...] bool: the head camera sees an apple at p_torso [..., 3] (torso frame) whole."""
@@ -68,7 +85,8 @@ class AimMap:
     def choose(self, p_axis: torch.Tensor, yaw_now: torch.Tensor, turn_waist: bool = True,
                yaw_step_deg: float = 5.0, headings_deg=(-45.0, -30.0, -15.0, 0.0, 15.0, 30.0, 45.0),
                tilts_deg=(-30.0, -15.0, 0.0, 15.0, 30.0), yaw_cost: float = 0.06, plain_cost: float = 0.04,
-               need_view: bool = True, trunk_out: torch.Tensor | None = None, trunk_cost: float = 0.0) -> dict:
+               need_view: bool = True, trunk_out: torch.Tensor | None = None, trunk_cost: float = 0.0,
+               beta: torch.Tensor | None = None) -> dict:
         """p_axis [n, 3]: apple - torso origin in the PELVIS axes (x forward, z up; the waist axis is the
         vertical through the torso origin). yaw_now [n] rad. Returns dict of [n] tensors: yaw (rad), heading,
         tilt (rad), q (the chosen option's success probability), q_now (the best at the current yaw), and
@@ -97,7 +115,8 @@ class AimMap:
         hg = hs.view(1, 1, H, 1).expand(n, Y + 1, H, T)
         tg = ts.view(1, 1, 1, T).expand(n, Y + 1, H, T)
         yg = yaw.view(n, Y + 1, 1, 1).expand(n, Y + 1, H, T)
-        q = self.q(relg, hg, tg, yg)                                                        # [n, Y+1, H, T]
+        bg = None if beta is None else beta.to(dev).float().view(n, 1, 1, 1).expand(n, Y + 1, H, T)
+        q = self.q(relg, hg, tg, yg, bg)                                                    # [n, Y+1, H, T]
         turn = (yg - yaw_now.view(n, 1, 1, 1)).abs()
         score = q - yaw_cost * turn / math.radians(45.0) \
             - plain_cost * (hg.abs() / math.radians(45.0) + tg.abs() / math.radians(30.0))

@@ -211,7 +211,7 @@ p.add_argument("--stand_h", type=float, default=0.42, help="height of the box un
 p.add_argument("--open_s", type=float, default=0.8, help="the hand opens over this long at the basket (a snap-open "
                "flings the squeezed sim apple out)")
 # ── 2026-11-13: the retrained chain (AppleArmPose-v5 fruit reach, AppleGraspArmPose-v2 grasp, the aim map) ──
-p.add_argument("--arm_layout", choices=["v1", "v5", "v6"], default="v1",
+p.add_argument("--arm_layout", choices=["v1", "v5", "v6", "v65", "v7"], default="v1",
                help="v5: --arm_policy is an AppleArmPose-v5 export (37 inputs: + fruit flag + waist yaw; the robot's "
                     "shoulder-roll limit); the apple goal is a FRUIT goal")
 p.add_argument("--stage", choices=["stop", "via", "none"], default="stop",
@@ -250,6 +250,23 @@ p.add_argument("--aim", default=None,
                help="aim map (.pt, scripts/build_aim_map.py): the waist yaw and the palm heading / tilt for each apple "
                     "are chosen from it before the reach (default: the tree's waist yaw, the palm along the torso -> "
                     "apple line)")
+p.add_argument("--control", choices=["hybrid", "ik"], default="hybrid",
+               help="ik: the ORIGINAL control as the IK baseline -- g1_fruits_picker's tree grasp solver (top_grasps, "
+                    "TreeReachPolicy level approaches, waist yaw, neighbour clearance) + descent_q_waypoints (standoff -> "
+                    "fruit) via robot_moves_server grasp_plan, played as joint paths; the return retraces the descent. "
+                    "Grasp, twist, detach and deposit are the bench's own (the same for both controls)")
+p.add_argument("--ik_attempts", type=int, default=3, help="--control ik: candidates the solver offers (the SM's verify_attempts)")
+p.add_argument("--ik_standoff", type=float, default=0.09, help="--control ik: the descent's standoff (APPLE_PICKER_TREE_STANDOFF_M)")
+p.add_argument("--ik_settle_s", type=float, default=1.0,
+               help="--control ik: after the descent, wait until the arm is within 0.02 rad of the plan (the SM waits for "
+                    "arrival), at most this long")
+p.add_argument("--ik_gc_gain", type=float, default=0.05,
+               help="--control ik: outer-loop gain per step on the joint error during the settle (0: none)")
+p.add_argument("--ik_vmax", type=float, default=0.5, help="--control ik: peak joint speed on the descent, rad/s")
+p.add_argument("--grasp_style", choices=["ours", "picker"], default="ours",
+               help="picker (with --control ik): the g1_fruits_picker grasp -- approach with its hand_open_target, CLOSE = "
+                    "ramp to its hand_close_target at close_speed 0.45 rad/s, hold 1.0 s (the fingers keep closing), then "
+                    "LIFT = retrace the descent and back to READY (no twist / detach); apple_picker_config.json values")
 p.add_argument("--aim_headings", type=float, nargs="+", default=None,
                help="(aim) the palm headings the aim map may choose, deg (default -45 .. 45 by 15)")
 p.add_argument("--aim_tilts", type=float, nargs="+", default=None,
@@ -353,6 +370,14 @@ p.add_argument("--apple_iters", type=int, default=0, help="(--loco) the apples' 
 p.add_argument("--walk_vmin", type=float, default=0.6, help="(walk) minimum speed command while outside the stop radius (from a standstill the walker ignores commands under ~0.5 m/s)")
 p.add_argument("--walk_ramp_s", type=float, default=0.5, help="(walk) speed ramp up / down time, s")
 p.add_argument("--walk_settle_s", type=float, default=1.5, help="(walk) standing still before the re-detection, s")
+p.add_argument("--walk_yaw_gain", type=float, default=2.0, help="(--loco *.npz, walk) heading hold: turn command per rad of yaw error")
+p.add_argument("--loco_mask", default="", help="(--loco *.npz) DIAGNOSTIC: a = arm joints, w = waist shown to the leg policy at q0")
+p.add_argument("--loco_hold", type=float, default=0.0, help="(--loco *.npz) station keeping between walks: twist per m of base error (0: off)")
+p.add_argument("--loco_hold_db", type=float, default=0.03, help="(loco_hold) dead band, m")
+p.add_argument("--loco_hold_v", type=float, nargs=2, default=[0.3, 0.25], help="(loco_hold) max vx vy, m/s")
+p.add_argument("--robot_start_dx", type=float, default=0.0, help="(--loco, demo) the robot spawns this far along x (m; negative = farther from the tree, so it walks to the apple)")
+p.add_argument("--demo_reach", type=float, nargs=2, default=None, help="(demo video) target apples this far from the shoulder (m), e.g. 0.53 0.60: out of reach, so the robot walks")
+p.add_argument("--loco_iters", type=int, default=4, help="(--loco *.npz) the robot's solver position iterations")
 p.add_argument("--loco_cmd", type=float, nargs=3, default=[0.0, 0.0, 0.0], help="(loco) walk command vx vy yaw-rate")
 p.add_argument("--robot_twist", type=int, default=1,
                help="1: before the pull, the ROBOT's twist (toy_harvest.ToyHarvest.twist: 45 deg about the palm normal "
@@ -393,7 +418,7 @@ p.add_argument("--stop_after_pull", action="store_true",
 p.add_argument("--apple_r_mm", type=float, default=None, help="every apple this radius (mm) instead of 32-48 at random")
 AppLauncher.add_app_launcher_args(p)
 args = p.parse_args()
-_V6 = args.arm_layout == "v6"
+_V6 = args.arm_layout in ("v6", "v65", "v7")     # v65: v6 inputs retrained on the staked tree; v7: + trunk bearing
 if args.stage_back is None:
     args.stage_back = 0.12 if _V6 else 0.0
 if args.ready_back is None:
@@ -438,7 +463,7 @@ REACH_HAND = HC["reach_hand"]
 # arm_pose_io / toy_arm_pose / toy_harvest constants
 STAGE_RADIUS, MIN_STAGE_BACK = 0.24, 0.08
 STAGE_ADV_D, STAGE_ADV_DEG, STAGE_ADV_S = 0.05, 30.0, 2.4
-FRUIT_LAYOUT = args.arm_layout in ("v5", "v6")      # v5 / v6: fruit-aware arm policies (v6: 34 inputs, no flags)
+FRUIT_LAYOUT = args.arm_layout in ("v5", "v6", "v65", "v7")      # v5 / v6: fruit-aware arm policies (v6: 34 inputs, no flags)
 WAYPOINT_TIMEOUT = (5.0 if FRUIT_LAYOUT else 4.0) / args.speed     # the policies' own goal budgets
 TRACK = dict(pos_tol=0.02, ang_tol_deg=15.0, finger_tol_deg=25.0, speed_tol=0.08, hold_time=0.2,
              via_pos_tol=0.03, via_ang_tol_deg=25.0)
@@ -466,8 +491,8 @@ if NEW_CHAIN:
             setattr(cfg.actions.right_arm, k, getattr(base.actions.right_arm, k))
     else:
         cfg.actions.right_arm.reach_policy_path = args.arm_policy
-        if args.arm_layout == "v6":
-            cfg.actions.right_arm.reach_obs_layout = "arm_pose_v6"
+        if _V6:
+            cfg.actions.right_arm.reach_obs_layout = "arm_pose_v7" if args.arm_layout == "v7" else "arm_pose_v6"
     cfg.events.arm_ready_start = AppleGraspArmPoseEnvCfg().events.arm_ready_start
     cfg.actions.right_arm.scale = 0.05                     # this script drives the arm through that action (the task: 0)
     cfg.events.camera_tracking_reset.params["frozen_prob"] = 0.0 if args.track else 1.0
@@ -489,6 +514,12 @@ cfg.events.reset_arm_jitter = None
 cfg.events.friction_hand.params.update(static_friction_range=(args.hand_friction[0],) * 2,
                                        dynamic_friction_range=(args.hand_friction[1],) * 2)
 cfg.events.randomize_tree.params["yaw_range_deg"] = tuple(args.yaw_range)
+if args.demo_reach:                              # (demo) target apples just out of the arm's reach: the robot walks first
+    for _k in ("seed_envelope", "member_envelope"):
+        _e = dict(cfg.events.randomize_tree.params[_k])
+        _e["reach_min"], _e["reach_max"] = args.demo_reach
+        cfg.events.randomize_tree.params[_k] = _e
+    cfg.events.randomize_tree.params["workspace_map"] = None
 cfg.events.randomize_tree_geometry.params["trunk_height_range"] = (args.trunk_h, args.trunk_h)
 cfg.events.randomize_tree.params["spindle"] = {**cfg.events.randomize_tree.params["spindle"],
                                                "lean_deg": tuple(args.lean_deg)}
@@ -512,6 +543,7 @@ if args.hang:
 if args.trunk_sway:
     args.trunk_collide = 1
 TRUNK = bool(args.trunk_collide)
+from envs.mdp import arm_pose_trunk as apt  # noqa: E402
 if TRUNK:
     from envs.mdp import trunk_collider as TKC
     from isaaclab.managers import EventTermCfg as _ETC
@@ -578,9 +610,17 @@ if args.orchard_backdrop:
     cfg.scene.ground.spawn.visible = False
 if args.self_collide:
     cfg.scene.robot.spawn.articulation_props.enabled_self_collisions = True
+LEGPOL = bool(args.loco) and args.loco.endswith(".npz")      # the HAU leg policy (g1-leg-policy-), envs/mdp/leg_policy_loco.py
 if args.loco:
     from envs.mdp import unitree_loco as ULOCO
-    ULOCO.configure_robot(cfg.scene.robot)
+    if LEGPOL:
+        from envs.mdp import leg_policy_loco as LEGP
+        LEGP.configure_robot(cfg.scene.robot, args.loco, solver_iters=args.loco_iters)
+    else:
+        ULOCO.configure_robot(cfg.scene.robot)
+    if args.robot_start_dx:                      # (demo) the robot starts this far along x (negative: back from the tree)
+        _p = cfg.scene.robot.init_state.pos
+        cfg.scene.robot.init_state.pos = (_p[0] + args.robot_start_dx, _p[1], _p[2])
     # Unitree's wholebody task physics for the feet: ground friction 1.0 with "max" combine (that mode wins only for
     # contacts with the ground: the hand / apple friction is unchanged), their friction correlation distance and bounce
     import isaaclab.sim as _su
@@ -664,7 +704,7 @@ if os.environ.get("ARM_TRACE"):                          # debug: "env,t0,t1" ->
                 for k in _hp_.files if k != "note"}
 LOCO = None
 if args.loco:
-    LOCO = ULOCO.UnitreeLoco(robot, args.loco, N, dev)
+    LOCO = LEGP.LegPolicyLoco(robot, args.loco, N, dev, dt=dt, mask=args.loco_mask) if LEGPOL else ULOCO.UnitreeLoco(robot, args.loco, N, dev)
     LEFT_ARM_IDS = [robot.joint_names.index(n) for n in robot.joint_names if n.startswith("left_") and
                     any(j in n for j in ("shoulder", "elbow", "wrist"))]
     LOCO.cmd[:, :3] = torch.tensor(args.loco_cmd, device=dev)
@@ -676,7 +716,10 @@ def step_env(a):
     if LOCO is not None:
         # the idle left arm hangs straight (all 0): at our parked pose (shoulder 0.3, elbow 0.8) the walker
         # leans but never steps (scripts/loco_probe.py --arms default vs zero)
-        robot.set_joint_position_target(torch.zeros(N, len(LEFT_ARM_IDS), device=dev), joint_ids=LEFT_ARM_IDS)
+        if LEGPOL:                                   # the leg policy's own standing arm pose (q0)
+            robot.set_joint_position_target(LOCO.left_arm_q0.expand(N, -1).contiguous(), joint_ids=LOCO.left_arm_ids)
+        else:
+            robot.set_joint_position_target(torch.zeros(N, len(LEFT_ARM_IDS), device=dev), joint_ids=LEFT_ARM_IDS)
         LOCO.step(robot.data.joint_pos_target)
     return env.step(a)
 
@@ -710,6 +753,15 @@ if LEARNED:
     H_CUP = hand_q(REACH_HAND_PRESHAPE)
 if args.reach_hand == "cup":
     H_REACH = H_CUP.clone()
+PICKER = args.grasp_style == "picker"
+if PICKER:
+    assert args.control == "ik" and args.grasp == "scripted", "--grasp_style picker needs --control ik --grasp scripted"
+    _DEX3 = ["thumb_0", "thumb_1", "thumb_2", "index_0", "index_1", "middle_0", "middle_1"]   # rt/dex3/right order
+    # g1_fruits_picker/apple_picker/apple_picker_config.json: hand_open_target_right / hand_close_target_right
+    H_PK_OPEN = hand_q({f"right_hand_{n}_joint": v for n, v in zip(_DEX3, [0.5236, -0.15, -0.3, 0.55, 0.3, 0.55, 0.3])})
+    H_PK_CLOSE = hand_q({f"right_hand_{n}_joint": v for n, v in zip(_DEX3, [0.0, -0.95, -1.5, 1.35, 1.2, 1.2, 1.25])})
+    PK_SPEED, PK_HOLD_S = 0.45, 1.0                              # close_speed_rad_s_right, close_hold_s_right
+    H_REACH, H_CUP = H_PK_OPEN.clone(), H_PK_OPEN.clone()        # the approach / pregrasp hand = its open target
 
 arm_pol = torch.jit.load(args.arm_policy, map_location=dev).eval()
 grasp_pol = torch.jit.load(args.learned_grasp if LEARNED else args.grasp_policy, map_location=dev).eval() \
@@ -888,6 +940,12 @@ t_leg = torch.zeros(N, device=dev)
 path = [[] for _ in range(N)]
 detach_path = [None] * N
 tw = [None] * N
+ik_plan = [None] * N         # --control ik: the picker's plan for this apple (robot_moves_server grasp_plan)
+ik_back_q = [None] * N      # --control ik: the descent reversed + READY (the return)
+ik_done_t = [0.0] * N
+ik_on = [False] * N          # --control ik: this env's APPROACH / RETURN is a joint path, not policy legs
+IK = args.control == "ik"
+URDF_TORSO0 = torch.tensor([-0.004, 0.0, 0.054])  # torso_link at waist 0 in the pelvis frame (the picker's URDF)
 w_move = [None] * N
 tries = [0] * N
 deposited = [False] * N
@@ -898,6 +956,8 @@ grip_since = torch.full((N,), float("nan"), device=dev)
 held_since = torch.full((N,), float("nan"), device=dev)
 sc_stopped = torch.zeros(N, 3, dtype=torch.bool, device=dev)
 holding = torch.zeros(N, dtype=torch.bool, device=dev)       # scripted grip: force-regulated fingers
+pk_on = torch.zeros(N, dtype=torch.bool, device=dev)         # --grasp_style picker: fingers ramping to its close target
+pk_t0 = [0.0] * N
 rg = [None] * N            # (regrasp) the running correction
 rg_n = [0] * N             # (regrasp) corrections made on this apple
 push_n = [0] * N           # (push-in) palm pushes made on this apple
@@ -918,6 +978,45 @@ REAIM_S = 2.5
 learn_arm = torch.zeros(N, dtype=torch.bool, device=dev)     # the learned grasp also drives the arm (GRASP state)
 sr_flag = torch.ones(N, dtype=torch.bool, device=dev)        # env._stem_released: False = the fruit still hangs free
 aim_n = [None] * N                                           # the approach normal chosen for this apple (torso frame)
+trunk_meas = [None] * N                                      # the trunk bearing apple -> trunk a detector reported (world, unit) or None
+TRK_RNG = np.random.RandomState(args.seed + 9175)          # detector noise like the v7 training: +-25 deg, 7 % mirrored, 25 % unknown
+
+
+def measure_trunk(i):
+    """once per apple: what a trunk detector would report -> beta (rad, bearing apple -> trunk from the horizontal
+    waist-axis -> apple direction, as aim_map_trunk) or None (unknown); sets trunk_meas[i]"""
+    trunk_meas[i] = None
+    if not TRUNK:
+        return None
+    a = aim_point(i)
+    b = -TKC.trunk_out(env, i, a)                            # apple -> trunk (world, horizontal)
+    u = a - frames()[0][i]
+    u = u.clone()
+    u[2] = 0.0
+    u = u / u.norm().clamp(min=1e-6)
+    beta = math.atan2(float(u[0] * b[1] - u[1] * b[0]), float(u[0] * b[0] + u[1] * b[1]))
+    noise, flip, unknown = TRK_RNG.uniform(-1, 1), TRK_RNG.rand() < 0.07, TRK_RNG.rand() < 0.25
+    beta = beta + math.radians(25.0) * noise
+    if flip:
+        beta = -beta                                         # mirrored about the line of sight
+    ep_info[i].update(trunk_beta_deg=round(math.degrees(beta), 1), trunk_known=int(not unknown))
+    if unknown:
+        return None
+    c, s_ = math.cos(beta), math.sin(beta)
+    trunk_meas[i] = torch.tensor([c * float(u[0]) - s_ * float(u[1]), s_ * float(u[0]) + c * float(u[1]), 0.0], device=dev)
+    return beta
+
+
+def fill_trunk_obs():
+    """v7 policy input: the measured bearing in the CURRENT torso frame on apple legs, zeros otherwise"""
+    T_ = apt.trunk_state(env)
+    _, tq_, _ = frames()
+    T_.obs[:] = 0.0
+    for i in range(N):
+        if trunk_meas[i] is not None and bool(FR.on[i]):
+            bt = quat_apply_inverse(tq_[i].view(1, 4), trunk_meas[i].view(1, 3))[0]
+            ang = math.atan2(float(bt[1]), float(bt[0]))
+            T_.obs[i] = torch.tensor([math.cos(ang), math.sin(ang), 1.0], device=dev)
 aim_w = [None] * N                                           # the waist move to the chosen yaw (w0, w1, T, t)
 ep_info = [dict() for _ in range(N)]
 _vt0 = [None] * N
@@ -1005,6 +1104,10 @@ def note(i, msg):
 
 
 def go(i, s):
+    if IK and s == S_RETURN:
+        ik_start_return(i)
+    elif IK and s != S_APPROACH:
+        ik_on[i] = False
     st[i] = s
     t_st[i] = 0.0
 
@@ -1050,6 +1153,8 @@ def set_goal(i, g):
 def start_legs(i, goals):
     legs[i], leg[i] = goals, 0
     lim_v[i] = 0.0
+    if not goals:                                # --control ik: the return is a joint path (ik_start_return)
+        return
     set_goal(i, goals[0])
 
 
@@ -1330,10 +1435,14 @@ def begin_apple(i, new_tree):
         rel_ = quat_apply_inverse(tq_[i:i + 1], (apple.data.root_pos_w[i] - sh_[i]).view(1, 3))[0]
         ep_info[i] = dict(seed=args.seed, env=i, yaw_deg=round(math.degrees(float(w_ep[i])), 2),
                           x_sh=round(float(rel_[0]), 4), y_sh=round(float(rel_[1]), 4), z_sh=round(float(rel_[2]), 4),
-                          dist_sh=round(float(rel_.norm()), 4), seen=int(seen))
+                          dist_sh=round(float(rel_.norm()), 4), seen=int(seen), control=args.control, arm_layout=args.arm_layout,
+                          grasp_style=args.grasp_style)
         walk_n[i] = 0
         wk[i] = None
         home_xy[i] = robot.data.root_pos_w[i, :2].clone()
+        hold_xy[i] = home_xy[i]
+        hold_yaw[i] = base_yaw_all()[i]
+        hold_set[i] = True
         if do_aim(i) == "stop":
             return
         if LOCO is not None and args.walk and AIM is not None and needs_walk(i):
@@ -1356,6 +1465,8 @@ def pelvis_axes(i, v):
 def do_aim(i):
     """the aim map's waist yaw / palm direction for env i's apple -> None, or "stop" (skipped)"""
     tp_, tq_, sh_ = frames()
+    if IK:
+        return ik_aim(i)
     if True:
         aim_n[i], aim_w[i] = None, None
         if AIM is not None:
@@ -1364,6 +1475,9 @@ def do_aim(i):
             if TRUNK and args.aim_trunk_cost > 0:
                 _tk = dict(trunk_out=pelvis_axes(i, TKC.trunk_out(env, i, aim_point(i)))[0].view(1, 3),
                            trunk_cost=args.aim_trunk_cost)
+            _beta = measure_trunk(i)
+            if getattr(AIM, "trunk_aware", False):
+                _tk["beta"] = None if _beta is None else torch.tensor([_beta], device=dev)
             res = AIM.choose(pelvis_axes(i, aim_point(i) - tp_[i])[0].view(1, 3), w_ep[i].view(1), turn_waist=bool(args.aim_waist),
                              **({"tilts_deg": tuple(args.aim_tilts)} if args.aim_tilts else {}), **({"headings_deg": tuple(args.aim_headings)} if args.aim_headings else {}), **_tk)
             aim_n[i] = res["normal_torso"][0].clone()
@@ -1392,6 +1506,80 @@ def do_aim(i):
                 aim_w[i] = (w0, yaw_t, max(0.6, 1.875 * abs(yaw_t - w0) / WAIST_SPEED), 0.0)
                 w_ep[i] = yaw_t
     return None
+
+
+def picker_frame(i, p):
+    """a world point -> the picker's torso frame at waist 0 (pelvis frame - URDF torso_link offset)"""
+    v, _ = pelvis_axes(i, p - robot.data.root_pos_w[i])
+    return [float(x) for x in (v - URDF_TORSO0.to(dev))]
+
+
+def ik_aim(i):
+    """--control ik: the picker's grasp plan for env i's apple -> None, or "stop" (no plan: skipped)"""
+    aim_n[i], aim_w[i] = None, None
+    ik_plan[i] = None
+    rad = float(env._apple_radius[i]) if isinstance(getattr(env, "_apple_radius", None), torch.Tensor) else 0.04
+    nbs = [picker_frame(i, T().objs[k].data.root_pos_w[i]) for k in range(1, T().n) if not bool(parked[i, k])]
+    t0_ = time.time()
+    res = robot_moves().ask(op="grasp_plan", target=picker_frame(i, aim_point(i)), neighbours=nbs, radius=rad,
+                            attempts=args.ik_attempts, standoff=args.ik_standoff)
+    ep_info[i].update(ik_ms=round(1000 * (time.time() - t0_)), ik_n=len(res["cands"]))
+    if not res["ok"]:
+        why = f"skipped: no IK plan ({res['why'][:120]})"
+        note(i, why.upper())
+        outcome[i] = why
+        if args.one_try:
+            go(i, S_DONE)
+        else:
+            T().new_tree[i] = True
+            T().next_request[i] = True
+            go(i, S_START)
+        return "stop"
+    c = res["cands"][0]
+    ik_plan[i] = c
+    yaw_t = float(c["waist"])
+    ep_info[i].update(aim_yaw_deg=round(math.degrees(yaw_t), 1), ik_el=c["el"], ik_az=c["az"], ik_body_cm=round(100 * c["body"], 1))
+    note(i, f"IK PLAN (picker): waist {math.degrees(float(w_ep[i])):+.0f} -> {math.degrees(yaw_t):+.0f} deg, approach el "
+            f"{c['el']:+.0f} az {c['az']:+.0f}, {len(c['wps'])} descent waypoints, body {c['body'] * 100:+.1f} cm, "
+            f"{len(res['cands'])} candidate(s), {ep_info[i]['ik_ms']} ms")
+    if abs(yaw_t - float(w_ep[i])) > math.radians(1.0):
+        w0 = float(w_ep[i])
+        aim_w[i] = (w0, yaw_t, max(0.6, 1.875 * abs(yaw_t - w0) / WAIST_SPEED), 0.0)
+        w_ep[i] = yaw_t
+    return None
+
+
+def ik_start_approach(i):
+    """--control ik at READY: READY -> standoff -> the descent to the fruit, one joint path"""
+    rm = robot_moves()
+    c = ik_plan[i]
+    qs = [rm.to_sim(q) for q in c["wps"]]
+    start_chain(i, qs[:1])
+    segs = chain[i]
+    pts = [qs[0]] + qs[1:]
+    for a, b in zip(pts[:-1], pts[1:]):
+        segs.append((a, b, move_time(a, b, t_min=0.25, vmax=args.ik_vmax * args.speed)))
+    ik_on[i] = True
+    a = aim_point(i)
+    apple_goal[i] = a.clone()
+    w = float(c["waist"])
+    ap_ = torch.tensor(c["approach"], device=dev)
+    nw = torch.tensor([math.cos(w) * float(ap_[0]) - math.sin(w) * float(ap_[1]),
+                       math.sin(w) * float(ap_[0]) + math.cos(w) * float(ap_[1]), float(ap_[2])], device=dev)
+    _, yaw = pelvis_axes(i, nw)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    P.normal[i] = torch.tensor([cy * float(nw[0]) - sy * float(nw[1]), sy * float(nw[0]) + cy * float(nw[1]), float(nw[2])], device=dev)
+    tw[i] = dict(back=[])
+    ik_back_q[i] = qs[::-1] + [READY.clone()]
+
+
+def ik_start_return(i):
+    """--control ik: retrace the descent from the nearest waypoint (the picker's LIFT), then READY"""
+    rev = ik_back_q[i] or [READY.clone()]
+    k = min(range(len(rev)), key=lambda j: float((rev[j] - q_cmd[i]).abs().max()))
+    pts = rev[k + 1:] if k + 1 < len(rev) else rev[-1:]
+    start_chain(i, pts)
+    ik_on[i] = True
 
 
 def plan_step(i):
@@ -1444,7 +1632,8 @@ def start_walk(i, dx, dy, then, why):
     c, s_ = math.cos(yaw0), math.sin(yaw0)
     p0 = robot.data.root_pos_w[i, :2].clone()
     goal = p0 + torch.tensor([c * dx - s_ * dy, s_ * dx + c * dy], device=dev)
-    wk[i] = dict(goal=goal, then=then, p0=p0, dxy=(dx, dy), v=torch.zeros(2, device=dev), t_in=None, t_end=None, arm=False)
+    wk[i] = dict(goal=goal, then=then, p0=p0, dxy=(dx, dy), v=torch.zeros(2, device=dev), t_in=None, t_end=None, arm=False,
+                 yaw0=yaw0)
     if then == "apple" and args.walk_carry and float((q_cmd[i] - READY).abs().max()) > 0.05:
         # carry the arm at READY (the robot's body cover passes it; HOME's abducted hand sits at basket-rim height)
         start_chain(i, [VIA, READY] if float((q_cmd[i] - HOME).abs().max()) < 0.05 else [READY])
@@ -1481,6 +1670,7 @@ def start_reach(i):
     reaimed[i] = False
     use_policy_hand[i] = False
     holding[i] = False
+    pk_on[i] = False
     h_cmd[i] = H_REACH
     note(i, f"apple try {tries[i]} (waist {math.degrees(float(w_ep[i])):+.0f} deg): HOME -> READY")
     if float((q_cmd[i] - READY).abs().max()) < 0.05:     # carried at READY through a walk
@@ -1529,6 +1719,34 @@ def start_escape(i):
     go(i, S_ESCAPE)
 wk = [None] * N
 home_xy = torch.zeros(N, 2, device=dev)
+CL0 = [None] * N                                   # close-phase reference (base xy, pocket, gravity) per env
+hold_xy = torch.zeros(N, 2, device=dev)            # (--loco *.npz, --loco_hold) where the base is kept between walks
+hold_yaw = torch.zeros(N, device=dev)
+hold_set = torch.zeros(N, dtype=torch.bool, device=dev)
+
+
+def base_yaw_all():
+    q = robot.data.root_quat_w
+    return torch.atan2(2.0 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]), 1.0 - 2.0 * (q[:, 2] ** 2 + q[:, 3] ** 2))
+
+
+def station_keep():
+    """--loco_hold: outside walks, a small closed-loop twist keeps the base at hold_xy / hold_yaw (the leg policy
+    drifts 20-50 cm while the arm works)"""
+    yaw = base_yaw_all()
+    e = hold_xy - robot.data.root_pos_w[:, :2]
+    c, s_ = torch.cos(yaw), torch.sin(yaw)
+    ex, ey = c * e[:, 0] + s_ * e[:, 1], -s_ * e[:, 0] + c * e[:, 1]
+    v = torch.stack([ex, ey], -1) * args.loco_hold
+    v = torch.where((e.norm(dim=-1) > args.loco_hold_db).unsqueeze(-1), v, torch.zeros_like(v))
+    vmax = torch.tensor(args.loco_hold_v, device=dev)
+    v = torch.maximum(torch.minimum(v, vmax), -vmax)
+    eyaw = torch.atan2(torch.sin(hold_yaw - yaw), torch.cos(hold_yaw - yaw))
+    wz = (args.walk_yaw_gain * eyaw).clamp(-0.4, 0.4)
+    on = hold_set & (st != S_WALK)
+    LOCO.cmd[:, 0] = torch.where(on, v[:, 0], LOCO.cmd[:, 0])
+    LOCO.cmd[:, 1] = torch.where(on, v[:, 1], LOCO.cmd[:, 1])
+    LOCO.cmd[:, 2] = torch.where(on, wz, LOCO.cmd[:, 2])
 
 
 def fail(i, why):
@@ -1542,6 +1760,7 @@ def fail(i, why):
     learn_arm[i] = False
     sr_flag[i] = True
     holding[i] = False
+    pk_on[i] = False
     outcome[i] = why
 
 
@@ -1659,6 +1878,7 @@ def start_regrasp(i, dec):
     dec["regrasp"] = True
     rg_n[i] += 1
     holding[i] = False
+    pk_on[i] = False
     qh = robot.data.joint_pos[i, hand._joint_ids].clone()
     h1 = qh.clone()
     for f, js in _FINGER_J.items():
@@ -1681,6 +1901,7 @@ def start_push(i, palm_n):
     """PUSH-IN: the touching fingers loosen, the palm goes --push_in along its normal (into the apple)."""
     push_n[i] += 1
     holding[i] = False
+    pk_on[i] = False
     qh = robot.data.joint_pos[i, hand._joint_ids].clone()
     h1 = qh.clone()
     for n, k in _WJ.items():
@@ -1734,6 +1955,8 @@ class RobotMoves:
 
     def path_ok(self, i, q0, q1):
         tr = self.ask(op="traj", points=[self.to_robot(q0), self.to_robot(q1)], vmax=args.move_vmax)["traj"]
+        if len(tr) < 2:                              # a zero-length step: the server's path check needs 2 points
+            tr = [self.to_robot(q0), self.to_robot(q1)]
         return self.ask(op="check", traj=tr, **self.ctx(i))
 
 
@@ -2252,10 +2475,13 @@ while app.is_running():
                 os._exit(0)
 
         # policy-leg arm targets for every env in a leg
-        in_leg = torch.tensor([s in (S_APPROACH, S_RETURN, S_DEPOSIT, S_BACK, S_ROLL) for s in st.tolist()], device=dev)
+        in_leg = torch.tensor([s in (S_APPROACH, S_RETURN, S_DEPOSIT, S_BACK, S_ROLL) and not (ik_on[k] and s in (S_APPROACH, S_RETURN))
+                               for k, s in enumerate(st.tolist())], device=dev)
         if bool(in_leg.any()):
+            if args.arm_layout == "v7":
+                fill_trunk_obs()
             ro = ga._reach_obs(env, arm._reach_arm_cfg, arm._palm_cfg, arm._apple_cfg, arm.cfg.palm_local_offset,
-                               prev_raw, layout={"v5": "arm_pose_v5", "v6": "arm_pose_v6"}.get(args.arm_layout, "arm_pose"),
+                               prev_raw, layout={"v5": "arm_pose_v5", "v6": "arm_pose_v6", "v65": "arm_pose_v6", "v7": "arm_pose_v7"}.get(args.arm_layout, "arm_pose"),
                                waist={"pocket_local": POCKET})
             raw = arm_pol(ro)
             desired = torch.clamp(raw * 0.5 + ARM_DEFAULT, CLIP_LO, CLIP_HI)
@@ -2313,13 +2539,18 @@ while app.is_running():
             st_prev = st.clone()
             palm_prev = robot.data.body_pos_w[:, palm_id].clone()
 
+        if LEGPOL and args.loco_hold > 0:
+            station_keep()
         obs, _, term, trunc, _ = step_env(a)
         if LOCO is not None:
             _rz = robot.data.root_pos_w[:, 2]
             _tilt = torch.rad2deg(torch.acos((-robot.data.projected_gravity_b[:, 2]).clamp(-1.0, 1.0)))
             _drift = (robot.data.root_pos_w[:, :2] - env.scene.env_origins[:, :2]).norm(dim=-1)
+            _q = robot.data.root_quat_w                     # pelvis yaw (wxyz), deg: HAU pelvis turns when the waist is held off 0
+            _yaw = torch.rad2deg(torch.atan2(2 * (_q[:, 0] * _q[:, 3] + _q[:, 1] * _q[:, 2]), 1 - 2 * (_q[:, 2] ** 2 + _q[:, 3] ** 2)))
             for i in range(N):
                 E_ = ep_info[i]
+                E_["loco_yaw_max_deg"] = round(max(E_.get("loco_yaw_max_deg", 0.0), abs(float(_yaw[i]))), 1)
                 E_["loco_tilt_max_deg"] = round(max(E_.get("loco_tilt_max_deg", 0.0), float(_tilt[i])), 1)
                 E_["loco_drift_max_cm"] = round(max(E_.get("loco_drift_max_cm", 0.0), float(_drift[i]) * 100), 1)
                 E_["loco_z_min"] = round(min(E_.get("loco_z_min", 9.0), float(_rz[i])), 3)
@@ -2376,8 +2607,24 @@ while app.is_running():
                     if not D_["grip"]:
                         D_["grip"] = 1
                         note(k, f"GRASPING THE TRUNK (thumb + fingers on it, {fs:.1f} N)")
+        _pk_cl = pocket_now()[0]
         for k in range(N):
             sk = int(st[k])
+            # close-phase stability (first PREGRASP + GRASP of the tree): base / pocket motion in the world, torso tilt
+            E_ = ep_info[k]
+            if sk in (S_PREGRASP, S_GRASP) and not E_.get("cl_done"):
+                if CL0[k] is None:
+                    CL0[k] = (robot.data.root_pos_w[k, :2].clone(), _pk_cl[k].clone(), robot.data.projected_gravity_b[k].clone())
+                    E_.update(cl_base_cm=0.0, cl_pocket_cm=0.0, cl_tilt_deg=0.0, cl_gyro=0.0)
+                b0, p0_, g0 = CL0[k]
+                E_["cl_base_cm"] = round(max(E_["cl_base_cm"], float((robot.data.root_pos_w[k, :2] - b0).norm()) * 100), 2)
+                E_["cl_pocket_cm"] = round(max(E_["cl_pocket_cm"], float((_pk_cl[k] - p0_).norm()) * 100), 2)
+                _c = float((robot.data.projected_gravity_b[k] * g0).sum().clamp(-1.0, 1.0))
+                E_["cl_tilt_deg"] = round(max(E_["cl_tilt_deg"], math.degrees(math.acos(_c))), 2)
+                E_["cl_gyro"] = round(max(E_["cl_gyro"], float(robot.data.root_ang_vel_b[k].norm())), 3)
+            elif CL0[k] is not None:
+                CL0[k] = None
+                E_["cl_done"] = 1
             ph_time[k][sk] = ph_time[k].get(sk, 0.0) + dt
             if holding[k] and S_RETURN <= sk <= S_RELEASE and not deposited[k]:
                 ST_["grip_min"][k] = min(ST_["grip_min"][k], float(_ff[k]))
@@ -2452,6 +2699,7 @@ while app.is_running():
             learn_arm[i] = False
             sr_flag[i] = True
             holding[i] = False
+            pk_on[i] = False
             kp_goal[i] = KP_SOFT
             w_cmd[i] = env._fixed_waist_yaw[i]
             choose_apples(i)
@@ -2459,7 +2707,7 @@ while app.is_running():
         if args.diag and step % 5 == 0:
             for i in range(N):
                 if int(st[i]) in (S_DETACH, S_RETURN, S_CHECK):
-                    lg = legs[i][leg[i]][0] if int(st[i]) == S_RETURN else "-"
+                    lg = legs[i][leg[i]][0] if int(st[i]) == S_RETURN and legs[i] else "-"
                     print(f"    trace env {i} {sim_t:5.2f} {NAMES[int(st[i])]:7s} {lg:12s} "
                           f"lag {float((robot.data.joint_pos[i, arm_ids] - q_cmd[i]).abs().max()):.2f} "
                           f"qd {float(robot.data.joint_vel[i, arm_ids].abs().max()):.2f} "
@@ -2606,6 +2854,8 @@ while app.is_running():
             h_new = torch.maximum(torch.minimum(h_cmd + (rate @ _gmask) * _dir, hi_q), lo_q)
             h_cmd = torch.where(holding.unsqueeze(-1), h_new, h_cmd)
 
+        if PICKER and bool(pk_on.any()):                       # the picker's close: position ramp at close_speed
+            h_cmd = torch.where(pk_on.unsqueeze(-1), h_cmd + (H_PK_CLOSE - h_cmd).clamp(-PK_SPEED * dt, PK_SPEED * dt), h_cmd)
         _ap = st == S_APPROACH
         _dp = (apple.data.root_pos_w - appr_a0).norm(dim=-1)
         ready_push = torch.where(st == S_TO_READY, torch.maximum(ready_push, (apple.data.root_pos_w - ready_a0).norm(dim=-1)),
@@ -2665,7 +2915,16 @@ while app.is_running():
                 if (seg[i] < len(chain[i]) and chain_step(i)) or (seg[i] >= len(chain[i]) and w_ok):
                     if not w_ok:
                         continue
-                    if s == S_TO_READY:
+                    if s == S_TO_READY and IK:
+                        ik_start_approach(i)
+                        note(i, "APPROACH: the picker's IK joint path, READY -> standoff -> apple")
+                        _vt0[i] = _vt_counts(i)
+                        appr_a0[i] = apple.data.root_pos_w[i].clone()
+                        appr_push[i] = 0.0
+                        appr_push0[i] = 0.0
+                        appr_hit[i] = False
+                        go(i, S_APPROACH)
+                    elif s == S_TO_READY:
                         plan, back = make_plan(i)
                         legs_back = back
                         start_legs(i, plan)
@@ -2698,12 +2957,29 @@ while app.is_running():
                         finish_fail(i)
             elif s == S_APPROACH:
                 path[i].append((q_cmd[i].clone(), pk[i].clone()))
-                if args.track and legs[i][leg[i]][0].startswith("apple"):
+                if ik_on[i]:
+                    ev = None
+                    if seg[i] < len(chain[i]):
+                        if chain_step(i):
+                            ik_done_t[i] = float(sim_t)
+                    else:
+                        # arrival like the robot's arm daemon (gravity-compensated joint tracking): the sim's PD sags
+                        # 0.03-0.09 rad under gravity, so an outer loop moves the target until the joints are on the plan
+                        q_goal_ = chain[i][-1][1]
+                        e_ = q_goal_ - robot.data.joint_pos[i, arm_ids]
+                        q_cmd[i] = q_goal_ + torch.clamp(q_cmd[i] - q_goal_ + args.ik_gc_gain * e_, -0.2, 0.2)
+                        lag_ = float(e_.abs().max())
+                        if lag_ < 0.02 or float(sim_t) - ik_done_t[i] >= args.ik_settle_s:
+                            ev = "reached"
+                            ep_info[i].setdefault("ik_lag", round(lag_, 3))
+                            note(i, f"  IK descent done, tracking lag {lag_:.3f} rad after {float(sim_t) - ik_done_t[i]:.2f} s settle")
+                elif args.track and legs[i][leg[i]][0].startswith("apple"):
                     a_now = aim_point(i)                       # the goal follows the detections
                     P.target[i] = a_now + args.goal_deep * P.normal[i]
                     apple_goal[i] = a_now
-                ev = legs_step(i, d, ang)
-                if ev is not None and args.reaim and not reaimed[i] and bool(T().target_stem.active[i]) \
+                if not ik_on[i]:
+                    ev = legs_step(i, d, ang)
+                if ev is not None and not ik_on[i] and args.reaim and not reaimed[i] and bool(T().target_stem.active[i]) \
                         and not bool(T().target_stem.broken[i]) and float(fruit_to_pocket()[i]) > 0.025:
                     # the camera sees where the apple is NOW (pushed / the reach stopped short): one more policy leg
                     reaimed[i] = True
@@ -2733,7 +3009,7 @@ while app.is_running():
                         reach_err_v = err
                     back = tw[i]["back"]
                     tw[i] = dict(back=back)
-                    if err > GRASP_MAX_ERR:
+                    if err > GRASP_MAX_ERR and not ik_on[i]:
                         fail(i, f"the hand ended {err * 100:.1f} cm from the apple goal ({ev})")
                         start_legs(i, back)
                         go(i, S_RETURN)
@@ -2801,6 +3077,13 @@ while app.is_running():
                         # the fingers stay at their last command (the hand term's current target)
                         h_cmd[i] = hand._processed_actions[i].clone()
                         use_policy_hand[i] = False
+                elif PICKER:
+                    if not bool(pk_on[i]):
+                        pk_on[i] = True
+                        pk_t0[i] = t
+                        note(i, f"PICKER CLOSE: to hand_close_target at {PK_SPEED} rad/s, hold {PK_HOLD_S} s {where(i)}")
+                    elif t - pk_t0[i] >= PK_HOLD_S:
+                        done = True
                 else:
                     if not bool(holding[i]):
                         keep = rg_keep[i]
@@ -2918,6 +3201,9 @@ while app.is_running():
                         fail(i, "nothing between the fingers after the close")
                         start_legs(i, tw[i]["back"])
                         go(i, S_RETURN)
+                    elif PICKER:
+                        note(i, f"PICKER LIFT: retrace the descent, fruit {float(fruit_to_pocket()[i]) * 100:.1f} cm from the pocket")
+                        go(i, S_RETURN)
                     else:
                         back = tw[i]["back"]
                         if args.grip_kp > 0:
@@ -2965,6 +3251,10 @@ while app.is_running():
                     K_["v"] = K_["v"] + (vd - K_["v"]).clamp(-acc, acc)
                     LOCO.cmd[i, 0], LOCO.cmd[i, 1] = K_["v"][0], K_["v"][1]
                     LOCO.cmd[i, 2] = 0.0
+                    if LEGPOL and args.walk_yaw_gain > 0:     # the leg policy turns while side-stepping: hold the heading
+                        _, yaw_ = pelvis_axes(i, torch.zeros(3, device=dev))
+                        ey = math.atan2(math.sin(K_["yaw0"] - yaw_), math.cos(K_["yaw0"] - yaw_))
+                        LOCO.cmd[i, 2] = max(-0.6, min(0.6, args.walk_yaw_gain * ey))
                     if os.environ.get("WALK_DEBUG") and abs(t / 0.5 - round(t / 0.5)) < 0.5 * dt / 0.5:
                         note(i, f"    walk t {t:.1f} cmd {np.round(LOCO.cmd[i].cpu().numpy(), 2).tolist()} err {en * 100:.1f} cm "
                                 f"base {np.round((robot.data.root_pos_w[i] - env.scene.env_origins[i]).cpu().numpy(), 3).tolist()} "
@@ -2974,6 +3264,8 @@ while app.is_running():
                                                     if not any(x in n for x in ("hip", "knee", "ankle", "hand"))}))
                     if (K_["t_in"] is not None and t - K_["t_in"] > 0.5 and spd < 0.05) or t > 6.0:
                         K_["t_end"] = t
+                        hold_xy[i] = robot.data.root_pos_w[i, :2].clone()     # (loco_hold) keep where the step ended
+                        hold_yaw[i] = float(K_["yaw0"])
                         LOCO.cmd[i, :3] = 0.0
                         K_["v"] = torch.zeros(2, device=dev)
                 elif t >= K_["t_end"] + args.walk_settle_s:
@@ -3114,7 +3406,7 @@ while app.is_running():
                 r["arr"] = bool(P.arrived[i])
                 held = float(fruit_to_pocket()[i]) < LEAVE
                 if not held and ev is None:
-                    fail(i, f"the apple slipped out during the detach ({legs[i][leg[i]][0]})")
+                    fail(i, f"the apple slipped out during the detach ({legs[i][leg[i]][0] if legs[i] else 'ik return'})")
                     ev = "lost"
                 if ev is not None:
                     note(i, f"  roll + pull end ({ev}), fingers {finger_from_down(i)[0]:.0f} deg from down {where(i)}")
@@ -3162,7 +3454,7 @@ while app.is_running():
                     start_legs(i, tw[i]["back"])
                     go(i, S_RETURN)
             elif s == S_RETURN:
-                ev = legs_step(i, d, ang)
+                ev = ("reached" if chain_step(i) else None) if ik_on[i] else legs_step(i, d, ang)
                 if ev is not None:
                     go(i, S_CHECK)
             elif s == S_CHECK:
@@ -3202,6 +3494,7 @@ while app.is_running():
                     note(i, f"over the basket ({ev}, {float(d[i]) * 100:.1f} cm): RELEASE")
                     kp_goal[i] = KP_SOFT
                     holding[i] = False
+                    pk_on[i] = False
                     if bool(use_policy_hand[i]):
                         h_cmd[i] = hand._processed_actions[i].clone()
                         use_policy_hand[i] = False
@@ -3293,12 +3586,12 @@ if args.csv:
     import csv
     new_file = not os.path.exists(args.csv)
     os.makedirs(os.path.dirname(os.path.abspath(args.csv)), exist_ok=True)
-    keys = ["seed", "env", "yaw_deg", "x_sh", "y_sh", "z_sh", "dist_sh", "seen", "aim_dist", "esc_name", "esc_lag", "esc_qd", "esc_s", "aim_yaw_deg", "aim_heading_deg",
+    keys = ["seed", "env", "yaw_deg", "x_sh", "y_sh", "z_sh", "dist_sh", "seen", "aim_dist", "esc_name", "esc_lag", "esc_qd", "esc_s", "aim_yaw_deg", "aim_heading_deg", "trunk_beta_deg", "trunk_known", "control", "arm_layout", "grasp_style", "ik_el", "ik_az", "ik_n", "ik_ms", "ik_body_cm", "ik_lag",
             "aim_tilt_deg", "aim_q", "roll_deg0", "roll_deg1", "roll_s", "roll_broke", "roll_broke_deg",
             "roll_broke_s", "roll_deg2", "roll_room_deg", "roll_axis_dot", "deposited", "outcome",
             "appr_frames", "appr_det", "appr_occl", "appr_out", "appr_push_cm", "appr_push_stage_cm", "appr_end_cm", "ready_push_cm",
             "apple_r_mm", "close_q_t1", "close_q_t2", "close_q_i1", "close_pad_t1", "close_pad_t2", "close_off_cm",
-            "regrasps", "walks", "walk1_cm", "walk1_err_cm", "walk2_cm", "walk2_err_cm", "walkback_err_cm", "fell", "loco_tilt_max_deg", "loco_drift_max_cm", "loco_z_min", "twist_deg", "twist_s", "twist_joint_rad", "twist_broke_s", "body_skips", "push_seated", "push_y0_cm", "push_y1_cm", "curl_why", "curl_palm_n", "curl_y0_cm", "curl_y1_cm",
+            "regrasps", "walks", "walk1_cm", "walk1_err_cm", "walk2_cm", "walk2_err_cm", "walkback_err_cm", "fell", "cl_base_cm", "cl_pocket_cm", "cl_tilt_deg", "cl_gyro", "loco_tilt_max_deg", "loco_drift_max_cm", "loco_yaw_max_deg", "loco_z_min", "twist_deg", "twist_s", "twist_joint_rad", "twist_broke_s", "body_skips", "push_seated", "push_y0_cm", "push_y1_cm", "curl_why", "curl_palm_n", "curl_y0_cm", "curl_y1_cm",
             "curl_x0_cm", "curl_x1_cm", "curl_z1_cm", "curl_stalled", "curl_dq",
             "fail_state", "fail_t", "reach_err_cm", "grip_detach_N", "grip_min_transport_N", "land_cm", "t_deposited",
             "t_escape", "t_walk", "t_reach", "t_grasp", "t_twist", "t_detach", "t_transport", "t_active",
@@ -3307,6 +3600,11 @@ if args.csv:
             "trunk_f_transport", "trunk_f_max", "trunk_contact_s", "trunk_first", "trunk_grip", "trunk_grip_s",
             "trunk_apple_f", "trunk_links", "hang", "stem_break_cause", "stem_peak_pull_N", "stem_peak_bend_Nm",
             "stem_peak_twist_Nm", "trunk_sway_k", "trunk_sway_k_kink", "trunk_deflect_cm", "trunk_scale", "trunk_zeta", "pull_dir"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
+    if not new_file:
+        with open(args.csv, newline="") as fh0:
+            _hdr = next(csv.reader(fh0), None)
+        if _hdr:
+            keys = _hdr                                   # an existing CSV keeps its own columns (appended seeds line up)
     with open(args.csv, "a", newline="") as fh:
         wr = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         if new_file:
@@ -3364,7 +3662,7 @@ if TRACE is not None:
                                                 "g_x", "g_y", "g_z", "apple_x", "apple_y", "apple_z", "waist"])
     for k in TRACE_ENVS:
         np.savez_compressed(os.path.join(args.trace_dir, f"seed{args.seed}_env{k}.npz"), data=np.stack(TRACE[k]),
-                            cols=np.array(cols), names=np.array(NAMES), deposited=int(deposited[k]),
+                            cols=np.array(cols), names=np.array(NAMES), deposited=int(deposited[k]), arm_joints=np.array(list(arm._joint_names)),
                             outcome=str(outcome[k]), log=np.array(log[k]))
     print(f"[harvest sim] traces -> {args.trace_dir}", flush=True)
 sys.stdout.flush()

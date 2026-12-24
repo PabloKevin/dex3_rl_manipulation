@@ -164,6 +164,13 @@ def _reach_obs(
         sensor_cfg.resolve(env.scene)
         env._autoplay_sensor_cfg = sensor_cfg
 
+    if layout == "arm_pose_v7":
+        # AppleArmPose-v7 (envs/apple_arm_pose_v7_env_cfg.py): v6's 34 + the trunk's bearing as a detector reports it
+        # (arm_pose_trunk.obs_trunk: cos, sin, known; the bench fills it per apple, zeros = unknown)
+        from . import arm_pose_trunk as apt
+
+        return torch.cat([_reach_obs(env, arm_cfg, robot_body_cfg, object_cfg, palm_local_offset, prev_raw_action,
+                                     layout="arm_pose_v6", waist=waist), apt.obs_trunk(env)], dim=-1)
     if layout == "arm_pose_v6":
         # AppleArmPose-v6 (envs/apple_arm_pose_v6_env_cfg.py): 34 = the v5 37 without the via flag, the fruit
         # flag and the waist yaw -- arm pos / vel, goal - pocket, goal - shoulder, goal normal / finger in the
@@ -737,7 +744,7 @@ class ReachHandoffJointPositionAction(RateLimitedJointPositionAction):
                 from .arm_pose import waypoint_reach_step
 
                 waypoint_reach_step(self._env, ~phase.squeeze(-1), **self.cfg.reach_arm_pose)
-            elif self.cfg.reach_obs_layout in ("arm_pose_v5", "arm_pose_v6"):
+            elif self.cfg.reach_obs_layout in ("arm_pose_v5", "arm_pose_v6", "arm_pose_v7"):
                 from .arm_pose_fruit import fruit_reach_step
 
                 fruit_reach_step(self._env, ~phase.squeeze(-1), **self.cfg.reach_arm_pose)

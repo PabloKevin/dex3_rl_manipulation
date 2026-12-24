@@ -531,6 +531,28 @@ class AppleArmPoseV6PPORunnerCfg(AppleArmPoseV5PPORunnerCfg):
 
 
 @configclass
+class AppleArmPoseV65PPORunnerCfg(AppleArmPoseV6PPORunnerCfg):
+    """AppleArmPose-v65 (v6.5): v6 + the virtual trunk, same 34 inputs, fine-tuned from v6's final model
+    (logs/rsl_rl/apple_arm_pose_v65/warmstart_v6/model_0.pt). Own log folder."""
+    experiment_name = "apple_arm_pose_v65"
+    max_iterations = 800
+
+
+@configclass
+class AppleArmPoseV7PPORunnerCfg(AppleArmPoseV6PPORunnerCfg):
+    """AppleArmPose-v7: v65 + the 3 trunk inputs, fine-tuned from v65 with 3 zero input columns
+    (logs/rsl_rl/apple_arm_pose_v7/warmstart_v65/model_0.pt, scripts/warmstart_add_inputs.py). Own log folder."""
+    experiment_name = "apple_arm_pose_v7"
+    max_iterations = 800
+
+
+@configclass
+class AppleArmPoseV7bPPORunnerCfg(AppleArmPoseV7PPORunnerCfg):
+    """AppleArmPose-v7b: v7 with the trunk penalty x4, fine-tuned from v7's last model. Own log folder."""
+    experiment_name = "apple_arm_pose_v7b"
+
+
+@configclass
 class AppleGraspArmPoseV2PPORunnerCfg(AppleGraspArmPosePPORunnerCfg):
     """AppleGraspArmPose-v2: the tactile grasp behind the frozen AppleArmPose-v5 fruit reach, fingers only, fine-tuned from
     the AppleGraspSpindle-v3 grasp (warmstart_spindle_v3/model_0.pt, std 0.2; entropy 0.001), on

@@ -859,3 +859,28 @@ for _id, _env in (("AppleArmPose-v6", AppleArmPoseV6EnvCfg),
         kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": AppleArmPoseV6PPORunnerCfg},
         disable_env_checker=True,
     )
+
+
+# v65 / v7: trunk-aware (virtual trunk next to every goal fruit; v7 also sees a detector-like trunk bearing),
+# 2026-12-23 (apple_arm_pose_v7_env_cfg.py)
+
+from .apple_arm_pose_v7_env_cfg import (
+    AppleArmPoseV65EnvCfg,
+    AppleArmPoseV65EnvCfg_PLAY,
+    AppleArmPoseV7EnvCfg,
+    AppleArmPoseV7EnvCfg_PLAY,
+    AppleArmPoseV7bEnvCfg,
+)
+from .agents.rsl_rl_ppo_cfg import AppleArmPoseV65PPORunnerCfg, AppleArmPoseV7PPORunnerCfg, AppleArmPoseV7bPPORunnerCfg
+
+for _id, _env, _run in (("AppleArmPose-v65", AppleArmPoseV65EnvCfg, AppleArmPoseV65PPORunnerCfg),
+                        ("AppleArmPose-Play-v65", AppleArmPoseV65EnvCfg_PLAY, AppleArmPoseV65PPORunnerCfg),
+                        ("AppleArmPose-v7", AppleArmPoseV7EnvCfg, AppleArmPoseV7PPORunnerCfg),
+                        ("AppleArmPose-Play-v7", AppleArmPoseV7EnvCfg_PLAY, AppleArmPoseV7PPORunnerCfg),
+                        ("AppleArmPose-v7b", AppleArmPoseV7bEnvCfg, AppleArmPoseV7bPPORunnerCfg)):
+    gym.register(
+        id=_id,
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": _run},
+        disable_env_checker=True,
+    )
