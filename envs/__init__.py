@@ -895,3 +895,18 @@ for _id, _env in (("AppleArmPose-v8", AppleArmPoseV8EnvCfg), ("AppleArmPose-Play
     gym.register(id=_id, entry_point="isaaclab.envs:ManagerBasedRLEnv",
                  kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": AppleArmPoseV8PPORunnerCfg},
                  disable_env_checker=True)
+
+
+# v8u: v8 with Unitree's whole-body walker as the legs, from scratch, 2026-12-24 (apple_arm_pose_v8u_env_cfg.py)
+from .apple_arm_pose_v8u_env_cfg import AppleArmPoseV8uEnvCfg, AppleArmPoseV8uEnvCfg_PLAY
+from .agents.rsl_rl_ppo_cfg import AppleArmPoseV8uPPORunnerCfg
+
+for _id, _env in (("AppleArmPose-v8u", AppleArmPoseV8uEnvCfg), ("AppleArmPose-Play-v8u", AppleArmPoseV8uEnvCfg_PLAY)):
+    gym.register(id=_id, entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+                 kwargs={"env_cfg_entry_point": _env, "rsl_rl_cfg_entry_point": AppleArmPoseV8uPPORunnerCfg})
+from .agents.rsl_rl_ppo_cfg import AppleArmPoseV8uFtPPORunnerCfg
+gym.register(id="AppleArmPose-v8u-ft", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": AppleArmPoseV8uEnvCfg, "rsl_rl_cfg_entry_point": AppleArmPoseV8uFtPPORunnerCfg})
+from .agents.rsl_rl_ppo_cfg import AppleArmPoseV8wPPORunnerCfg
+gym.register(id="AppleArmPose-v8w", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": AppleArmPoseV8uEnvCfg, "rsl_rl_cfg_entry_point": AppleArmPoseV8wPPORunnerCfg})

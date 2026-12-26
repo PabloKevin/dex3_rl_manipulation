@@ -605,3 +605,31 @@ class AppleArmPoseV8PPORunnerCfg(AppleArmPoseV6PPORunnerCfg):
     v6.5's final model with 6 zero input columns (logs/rsl_rl/apple_arm_pose_v8/warmstart_v65/model_0.pt). Own log folder."""
     experiment_name = "apple_arm_pose_v8"
     max_iterations = 800
+
+
+@configclass
+class AppleArmPoseV8uPPORunnerCfg(AppleArmPosePPORunnerCfg):
+    """AppleArmPose-v8u: v8 with Unitree's walker as the legs, FROM SCRATCH with v1's from-scratch settings
+    (noise 0.5, entropy 0.005, gamma 0.99, 256-256-128). Own log folder."""
+    experiment_name = "apple_arm_pose_v8u"
+    max_iterations = 3000
+
+
+@configclass
+class AppleArmPoseV8uFtPPORunnerCfg(AppleArmPoseV8uPPORunnerCfg):
+    """v8u second half: resumed from the from-scratch run with entropy 0.005 -> 0.001 (the noise sat at 0.43 and the
+    arm could not hold within 2 cm). Same log folder."""
+    max_iterations = 1400
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.algorithm.entropy_coef = 0.001
+
+
+@configclass
+class AppleArmPoseV8wPPORunnerCfg(AppleArmPoseV6PPORunnerCfg):
+    """AppleArmPose-v8w: the v8u env (Unitree walker, remembered goal, IMU) warm-started from v6.5's final model; the 6
+    IMU columns of the first layers + their normalizer stats copied from v8u (user, 2026-12-25); action noise reset
+    to 0.3 (v8's warm start froze at 0.09). Fine-tune entropy 0.001. Own log folder."""
+    experiment_name = "apple_arm_pose_v8w"
+    max_iterations = 1000

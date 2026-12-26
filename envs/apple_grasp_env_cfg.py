@@ -436,14 +436,14 @@ class AppleGraspSceneCfg(InteractiveSceneCfg):
     tree_base: AssetBaseCfg = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/TreeBase",
         spawn=sim_utils.CuboidCfg(
-            size=(0.30, 0.30, 0.06),
+            size=(0.12, 0.12, 0.03),         # visual only (no collider); was 0.30 x 0.30 x 0.06 (user 2026-12-26: looked like feet hit it)
             visual_material=sim_utils.PreviewSurfaceCfg(
                 diffuse_color=(0.25, 0.14, 0.05),
                 roughness=1.0,
             ),
         ),
         init_state=AssetBaseCfg.InitialStateCfg(
-            pos=(TREE_POS[0], TREE_POS[1], 0.03),   # sit on ground
+            pos=(TREE_POS[0], TREE_POS[1], 0.015),  # sit on ground
         ),
     )
 

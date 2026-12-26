@@ -119,3 +119,38 @@ def base_metrics(env: ManagerBasedRLEnv, env_ids) -> dict:
     g = env.scene["robot"].data.projected_gravity_b
     tilt = torch.rad2deg(torch.acos((-g[:, 2]).clamp(-1, 1)))
     return {"drift_cm": float(100 * (tp - B.p0).norm(dim=-1).clamp(max=1.0).mean()), "tilt_deg": float(tilt.mean())}
+
+
+# -- v8u: the same task with Unitree's whole-body walker as the legs (user, 2026-12-24) ---------------------------------
+UNITREE_PT = "envs/assets/unitree_wholebody_loco.pt"
+
+
+def _uloco(env, path=UNITREE_PT):
+    if not hasattr(env, "_v8u_loco"):
+        from . import unitree_loco as UL
+        env._v8u_loco = UL.UnitreeLoco(env.scene["robot"], path, env.num_envs, env.device)
+        names = list(env.scene["robot"].joint_names)
+        env._v8u_left = [names.index(n) for n in UL.ARMS[:7]]
+    return env._v8u_loco
+
+
+def reset_legs_unitree(env: ManagerBasedRLEnv, env_ids, path: str = UNITREE_PT) -> None:
+    """mode=reset: fresh walker history (stand command), legs at Unitree's default, the idle left arm straight down
+    (as the bench: the walker steps with it so)."""
+    L = _uloco(env, path)
+    ids = torch.as_tensor(env_ids, device=env.device, dtype=torch.long)
+    L.reset(ids)
+    L.cmd[ids, :3] = 0.0
+    robot = env.scene["robot"]
+    robot.set_joint_position_target(L.q0_leg.expand(len(ids), -1), joint_ids=L.leg_ids, env_ids=ids)
+    robot.set_joint_position_target(torch.zeros(len(ids), 7, device=env.device), joint_ids=env._v8u_left, env_ids=ids)
+    belief(env).last[ids] = 1e9
+
+
+def step_legs_unitree(env: ManagerBasedRLEnv, env_ids, path: str = UNITREE_PT) -> None:
+    """mode=interval (every step): one walker step at the stand command, from the current joint targets (the arm
+    policy's right arm, the waist event's yaw, the left arm at 0) -- as the bench calls LOCO.step."""
+    L = _uloco(env, path)
+    robot = env.scene["robot"]
+    robot.set_joint_position_target(torch.zeros(env.num_envs, 7, device=env.device), joint_ids=env._v8u_left)
+    L.step(robot.data.joint_pos_target)
