@@ -339,6 +339,8 @@ p.add_argument("--env_spacing", type=float, default=None, help="(video) metres b
 p.add_argument("--video_overlay", type=int, default=1,
                help="1 (with --video): the pocket drawn on top (green ring, env 0), the head camera's own image in the "
                     "bottom-right corner (the pocket drawn there too) and a caption with the apple size and the state")
+p.add_argument("--video_annot", type=int, default=0,
+               help="1 (with --video_overlay): a panel naming the policies / controllers active in each phase")
 p.add_argument("--video_cam_scale", type=float, default=1.5, help="the head camera inset's size x its 424x240 image")
 p.add_argument("--regrasp", type=int, default=1,
                help="(sync) after the close, the apple's centre is fitted from the finger JOINT ANGLES alone (a sphere of "
@@ -347,6 +349,11 @@ p.add_argument("--regrasp", type=int, default=1,
                     "--regrasp_tol off the pocket -> the fingers open a little (a missed finger to the cup), ONE "
                     "Jacobian (DLS) step moves the pocket onto the fitted centre, the sync close again. At most this "
                     "many times per apple (0 = fit and log only)")
+p.add_argument("--grip_model", type=str, default=None,
+               help="grip-quality world model (.pt, scripts/build_grip_model.py): P(the apple survives detach + carry + "
+                    "deposit | the grasp as sensed right after the close); below --grip_q the hand regrasps (within --regrasp)")
+p.add_argument("--grip_q", type=float, default=0.5)
+p.add_argument("--grip_extra", type=int, default=0, help="regrasps the grip model may ask for beyond --regrasp")
 p.add_argument("--regrasp_tol", type=float, default=0.015,
                help="(regrasp) with every finger on: the fitted centre this far (m, the --regrasp_axes components) from "
                     "--regrasp_target triggers too; a finger closed on air always triggers")
@@ -858,6 +865,29 @@ grasp_pol = torch.jit.load(args.learned_grasp if LEARNED else args.grasp_policy,
 GRASP_OBS = "policy" if LEARNED else "grasp"
 P = ap.pose_state(env)
 FR = apf.fruit_state(env)
+GRIP = None
+if args.grip_model:
+    _g = torch.load(args.grip_model, map_location=dev, weights_only=False)
+    _gnet = torch.nn.Sequential(torch.nn.Linear(_g["dims"][0], 32), torch.nn.ELU(), torch.nn.Linear(32, 32), torch.nn.ELU(),
+                                torch.nn.Linear(32, 1)).to(dev)
+    _gnet.load_state_dict(_g["state_dict"])
+    _gnet.eval()
+    GRIP = dict(net=_gnet, mu=torch.as_tensor(_g["mean"], device=dev), sd=torch.as_tensor(_g["std"], device=dev), F=_g["features"])
+    print(f"[harvest sim] grip model {args.grip_model}: {len(_g['features'])} features, CV AUC {_g.get('cv_auc', 0):.3f}, gate p < {args.grip_q}")
+
+
+def grip_p(i, dec, rg):
+    """the grip model's P(hold to the basket) from what the robot senses after this close"""
+    E = ep_info[i]
+    b = dec.get("blocked_s", "") if dec is not None else ""
+    bl = [float(ch.isupper()) for ch in b] if len(b) == 3 else [-1.0] * 3
+    off = dec["e_norm"] * 100 if dec is not None else -1.0
+    x = torch.tensor([E.get("close_q_t1", -1.0), E.get("close_q_t2", -1.0), E.get("close_q_i1", -1.0),
+                      E.get("close_pad_t1", -1.0), E.get("close_pad_t2", -1.0), off, *bl, float(rg)], device=dev)
+    with torch.no_grad():
+        return float(torch.sigmoid(GRIP["net"](((x - GRIP["mu"]) / GRIP["sd"]).view(1, -1).float()))[0, 0])
+
+
 AIM = None
 if args.aim:
     from envs.mdp import aim as aim_mod
@@ -2108,7 +2138,7 @@ def arm_close_mask():
         return torch.ones(N, dtype=torch.bool, device=dev)
     out = torch.zeros(N, dtype=torch.bool, device=dev)
     for s_ in (S_APPROACH, S_PREGRASP, S_GRASP, S_REGRASP, S_TWIST, S_RTWIST, S_JTWIST, S_ROLL, S_DETACH, S_RETURN,
-               S_DEPOSIT, S_FLIP, S_TILT, S_RELEASE):
+               S_DEPOSIT, S_FLIP, S_TILT, S_RELEASE, S_TO_DEP):
         out |= st == s_
     out |= (st == S_CARRY_UP) & ~carry_ready
     return ~out
@@ -2656,6 +2686,48 @@ def _tactile_panel(img, W_=440, H_=450, full_n=15.0):
     img[y0:y0 + H_, x0:x0 + W_] = pan
 
 
+def _annot_lines():
+    """(title, lines): what drives each part of the robot in env OV's current state"""
+    s = int(st[OV])
+    walking = s == S_WALK
+    cmd = LOCO.cmd[OV, :3].abs().max().item() if LOCO is not None else 0.0
+    if LOCO is None:
+        legs = "fixed base"
+    elif walking:
+        legs = "Unitree walker (RL): walk-in step"
+    elif cmd > 1e-4:
+        legs = ("Unitree walker (RL): station keeping (outside camera) + IMU heading" if args.ext_hold > 0
+                else "Unitree walker (RL): IMU heading hold")
+    else:
+        legs = "Unitree walker (RL): standing (arm out: no walking)"
+    pol = "v6.5 arm-pose policy (RL)"
+    arm = {S_APPROACH: f"{pol}: staging -> apple", S_RETURN: f"{pol}: back out with the apple", S_DEPOSIT: f"{pol}: over the basket, palm down",
+           S_RTWIST: "robot's twist plan (scripted, body-checked)", S_TWIST: "twist (scripted)", S_DETACH: "pull: own approach path backwards",
+           S_REGRASP: "regrasp: small Jacobian step", S_TO_DEP: "carry: scripted joint path (READY -> VIA -> DEPOSIT)",
+           S_TO_READY: "scripted joint path to READY", S_CHECK: "holding at READY (brake, settle)",
+           S_GRASP: "holding still", S_PREGRASP: "holding still", S_RELEASE: "holding still",
+           S_FAILHOME: "scripted joint path home", S_DEP_HOME: "scripted joint path home"}.get(s, "scripted joint path")
+    hand = {S_PREGRASP: "cup", S_GRASP: "SYNC close: tactile touch + preload", S_REGRASP: "open, re-close",
+            S_RELEASE: "open (release)"}.get(s, "closed: holding the apple" if S_RTWIST == s or S_DETACH <= s <= S_DEPOSIT else "open")
+    waist = "scripted turn to the deposit yaw" if s in (S_TO_DEP, S_WAIST_DEP) else "held at the aim map's yaw"
+    dec = ["aim map (world model): waist yaw + approach direction, noisy trunk bearing"]
+    if GRIP is not None:
+        dec.append(f"grip model (world model): regrasp if P(hold) < {args.grip_q:g}")
+    return [f"phase: {NAMES[s]}", f"legs:  {legs}", f"arm:   {arm}", f"hand:  {hand}", f"waist: {waist}"] + [f"decide: {x}" for x in dec]
+
+
+def _annot_panel(img):
+    import cv2
+    lines = _annot_lines()
+    x0, y0, lh = 24, img.shape[0] - 26 - 30 * len(lines), 30
+    w = max(cv2.getTextSize(ln, cv2.FONT_HERSHEY_SIMPLEX, 0.68, 2)[0][0] for ln in lines) + 24
+    sub = img[y0 - 30:y0 + lh * len(lines) - 4, x0 - 12:x0 - 12 + w]
+    img[y0 - 30:y0 + lh * len(lines) - 4, x0 - 12:x0 - 12 + w] = (sub * 0.35).astype(img.dtype)
+    for k, ln in enumerate(lines):
+        col = (255, 220, 120) if k == 0 else ((150, 220, 255) if ln.startswith("decide") else (255, 255, 255))
+        cv2.putText(img, ln, (x0, y0 + lh * k - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.68, col, 2 if k == 0 else 1, cv2.LINE_AA)
+
+
 def overlay(frame):
     """--video_overlay: the pocket on the scene view, the head camera inset (bottom right), the caption"""
     import cv2
@@ -2710,6 +2782,8 @@ def overlay(frame):
                             col, th + 1, cv2.LINE_AA)
     if PADS:
         _tactile_panel(img)
+    if args.video_annot:
+        _annot_panel(img)
     r_mm = float(env._apple_radius[OV]) * 1000
     cap = f"apple radius {r_mm:.0f} mm ({'small' if r_mm < 39 else 'big'})   {NAMES[int(st[OV])]}"
     if deposited[OV]:
@@ -3689,8 +3763,17 @@ while app.is_running():
                                     f"{np.round(dec['e_palm'] * 100, 1).tolist()} cm palm frame (|{dec['e_norm'] * 100:.1f}|), "
                                     f"lag {np.round(dec['lag'], 2).tolist()}; sim truth: centre - pocket "
                                     f"{dec['true_off'] * 100:.1f} cm, fit error {dec['err_true'] * 1000:.1f} mm")
-                        if dec is not None and rg_n[i] < args.regrasp and float(fruit_to_pocket()[i]) <= LEAVE \
-                                and (dec["free_any"] or dec["corr_norm"] > args.regrasp_tol):
+                        _gp = None
+                        if GRIP is not None and dec is not None:
+                            _gp = grip_p(i, dec, rg_n[i])
+                            ep_info[i][f"grip_p{min(rg_n[i], 2)}"] = round(_gp, 3)
+                            note(i, f"GRIP model: P(hold to the basket) {_gp:.2f} (gate {args.grip_q:g}, regrasps so far {rg_n[i]})")
+                        _fit_rg = dec is not None and rg_n[i] < args.regrasp and (dec["free_any"] or dec["corr_norm"] > args.regrasp_tol)
+                        _grip_rg = _gp is not None and _gp < args.grip_q and rg_n[i] < args.regrasp + args.grip_extra
+                        if dec is not None and float(fruit_to_pocket()[i]) <= LEAVE and (_fit_rg or _grip_rg):
+                            if _grip_rg and not _fit_rg:
+                                ep_info[i]["grip_regrasp"] = 1
+                                note(i, "  the grip model asks for a regrasp")
                             start_regrasp(i, dec)
                         elif args.push_in > 0 and SYNC and push_n[i] < 1 and float(fruit_to_pocket()[i]) <= LEAVE \
                                 and float(pads[i, 6:9].sum()) <= args.curl_palm_n:
@@ -3982,6 +4065,9 @@ while app.is_running():
                         start_walk(i, float(bp[0]), float(bp[1]), "back", "back to the basket side")
                     elif held and dep_walk_ok(i) and dep_waist(i)[1] > args.dep_walk:
                         dep_walk_back(i, f"the basket is {dep_waist(i)[1] * 100:.0f} cm out of reach")
+                    elif held and args.walk_arm_close and args.ext_hold > 0 and bool(hold_set[i]) and t < 6.0 \
+                            and float((hold_xy[i] - robot.data.root_pos_w[i, :2] - ext_bias[i]).norm()) > args.ext_hold_db + 0.01:
+                        pass                                 # station keeping first, the arm tucked at READY; then the arm goes out
                     elif held:
                         _dw, _ds = dep_waist(i)
                         ep_info[i]["odo_err_cm"] = round(float((robot.data.root_pos_w[i, :2] - odo_xy[i]).norm()) * 100, 1)
@@ -4261,7 +4347,7 @@ if args.csv:
             "neighbours_knocked", "walk_s", "trunk_r_top_mm", "trunk_f_reach", "trunk_f_grasp", "trunk_f_detach",
             "trunk_f_transport", "trunk_f_max", "trunk_contact_s", "trunk_first", "trunk_grip", "trunk_grip_s",
             "trunk_apple_f", "trunk_links", "hang", "stem_break_cause", "stem_peak_pull_N", "stem_peak_bend_Nm",
-            "stem_peak_twist_Nm", "trunk_sway_k", "trunk_sway_k_kink", "trunk_deflect_cm", "trunk_scale", "trunk_zeta", "pull_dir", "odo_err_cm", "yaw_drift_deg", "dep_waist_deg", "dep_short_cm", "dep_walkback", "carry_up_nz", "flip_nz", "dep_retry", "carry_v_p90", "carry_v_max", "trunk_known", "trunk_beta_deg"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
+            "stem_peak_twist_Nm", "trunk_sway_k", "trunk_sway_k_kink", "trunk_deflect_cm", "trunk_scale", "trunk_zeta", "pull_dir", "odo_err_cm", "yaw_drift_deg", "dep_waist_deg", "dep_short_cm", "dep_walkback", "carry_up_nz", "flip_nz", "dep_retry", "carry_v_p90", "carry_v_max", "grip_p0", "grip_p1", "grip_p2", "grip_regrasp", "trunk_known", "trunk_beta_deg"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
     if not new_file:
         with open(args.csv, newline="") as fh0:
             _hdr = next(csv.reader(fh0), None)
