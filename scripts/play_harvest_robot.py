@@ -193,6 +193,9 @@ p.add_argument("--hang", type=int, default=0,
                     "implies --trunk_collide 1. 0: apples on short horizontal branches, as before")
 p.add_argument("--spur", type=float, nargs=2, default=[0.0, 0.01],
                help="(hang) the pivot's distance from the bark (a short spur), m")
+p.add_argument("--ped_collide", type=int, default=0,
+               help="1 (user 2026-12-27, needs --hang): the peduncles collide (envs/mdp/peduncle_collider.py: 3 kinematic "
+                    "capsules per stem, clear of the fruit and the bark; the robot's force on them swings the fruit)")
 p.add_argument("--trunk_show", type=int, default=0, help="1: draw the trunk colliders (magenta), for checking")
 p.add_argument("--trunk_sway", type=int, default=0,
                help="1: the trunk moves (implies --trunk_collide): above a hinge 0.45 m below the kink it is a spring-"
@@ -439,11 +442,23 @@ p.add_argument("--flip_mode", choices=["joint", "policy"], default="joint",
 p.add_argument("--carry_mode", choices=["far", "close"], default="far",
                help="(carry_up) far = palm up where the hand is after the pull; close (user 2026-12-26) = palm up at "
                     "--carry_pose near the body (moves with the torso), settle there, then reach the basket")
+p.add_argument("--carry_angle", type=float, default=180.0,
+               help="(carry_up, carry_mode close) the palm's turn from palm-down in the carry pose, deg: 180 = palm up "
+                    "(as before); 90 = lateral (palm facing the body's left, i.e. medially for the right hand); 120 (user "
+                    "2026-12-27) = lateral tilted 30 deg up. Below 179 the deposit reach itself turns the palm DOWN at the "
+                    "drop point (arm-pose policy goal, as the default deposit) and the hand opens there")
 p.add_argument("--carry_pose", type=float, nargs=3, default=[0.25, 0.0, -0.25],
                help="(carry_mode close) the pocket from the right shoulder, torso frame (m): forward, left, up")
 p.add_argument("--carry_vscale", type=float, default=1.0,
                help="joint speed (and sqrt acceleration) scale of the arm policy in RETURN / carry / deposit "
                     "(0.5 = 0.6 rad/s, about the pull's speed)")
+p.add_argument("--carry_leg_timeout", type=float, default=1.0,
+               help="(carry_up) the policy's carry-pose and deposit legs get this many times the usual goal budget "
+                    "(the deposit leg covers the whole carry-pose -> basket distance at the --carry_vcap speed)")
+p.add_argument("--carry_vcap", type=float, default=0.0,
+               help="(m/s, 0 = off) palm speed cap in the policy carry legs (carry_up / settle / deposit): the arm "
+                    "policy's joint speed limit is scaled down while the MEASURED palm speed is above it (feedback, "
+                    "x0.85 per step over, x1.03 back under; floor 0.15)")
 p.add_argument("--release_mode", choices=["flip", "tilt"], default="flip",
                help="(carry_up) flip = palm down (--flip_mode); tilt = the wrist roll tilts the palm ~90 deg sideways "
                     "toward the basket centre and the hand opens")
@@ -738,7 +753,14 @@ if OVERLAY:
     cfg.scene.head_camera_image = head_camera_sensor_cfg(CAMERA_D435I)
 if args.video:
     cfg.viewer.resolution = tuple(args.video_res)
+PED_N = 0
+if args.ped_collide and args.hang:
+    from envs.mdp import peduncle_collider as PCOL
+    PED_N = int(args.apples[1])
+    PCOL.add_to_scene(cfg.scene, PED_N, TKC.LINKS)
 env = gym.make("AppleGrasp-v1", cfg=cfg, render_mode="rgb_array" if args.video else None).unwrapped
+if PED_N:
+    PCOL.install(env, PED_N)
 if os.environ.get("LOCO_CFG_DUMP"):
     _rc = cfg.scene.robot
     print("[cfgdump] sim", cfg.sim, flush=True)
@@ -1059,6 +1081,11 @@ def carry_goal(i):
     pk_ = sh[i] + quat_apply(q1, torch.tensor([args.carry_pose], device=dev))[0]
     up_ = quat_apply(q1, UP.view(1, 3))[0]
     fw_ = quat_apply(q1, torch.tensor([[1.0, 0.0, 0.0]], device=dev))[0]
+    if args.carry_angle < 179.0:                  # lateral: the palm faces the body's left (medial), tilted up
+        lf_ = quat_apply(q1, torch.tensor([[0.0, 1.0, 0.0]], device=dev))[0]
+        th_ = math.radians(args.carry_angle)
+        n_ = -math.cos(th_) * up_ + math.sin(th_) * lf_
+        return pk_, n_ / n_.norm().clamp(min=1e-9), fw_
     return pk_, up_, fw_
 
 
@@ -1182,6 +1209,8 @@ st = torch.full((N,), S_START, dtype=torch.long, device=dev)
 t_st = torch.zeros(N, device=dev)
 q_cmd = HOME.expand(N, AD).clone()                 # the arm target sent (term order)
 lim_v = torch.zeros(N, AD, device=dev)
+CVS_ = [{} for _ in range(N)]                                # palm speeds per state, this apple
+vcap_s = torch.ones(N, device=dev)                           # (--carry_vcap) joint speed scale
 CV_ = [[] for _ in range(N)]                                 # palm speeds (world) while carrying, this apple
 h_cmd = H_REACH.expand(N, HD).clone()
 w_cmd = torch.zeros(N, device=dev)
@@ -1486,7 +1515,8 @@ def legs_step(i, d, ang):
         ev = "timer"
     elif bool(P.arrived[i]):
         ev = "reached"
-    elif float(t_leg[i]) >= WAYPOINT_TIMEOUT:
+    elif float(t_leg[i]) >= WAYPOINT_TIMEOUT * (args.carry_leg_timeout if args.carry_up and g[0] in ("basket", "carry_up")
+                                                 else 1.0):
         ev = "timeout"
     if not ev:
         return None
@@ -1681,6 +1711,10 @@ def place_orchard(i):
 def begin_apple(i, new_tree):
     """At HOME, the hand open: (re)start the harvest of this env's apple."""
     CV_[i] = []
+    CVS_[i] = {}
+    if PED_N:
+        env._peduncles.peak_f[i] = 0.0
+        env._peduncles.f_apple[i] = 0.0
     rg[i], rg_n[i], rg_keep[i], rhat[i], last_fit[i] = None, 0, False, None, None
     dep_goal[i] = None
     push_n[i] = 0
@@ -2706,14 +2740,20 @@ def _annot_lines():
            S_REGRASP: "regrasp: small Jacobian step", S_TO_DEP: "carry: scripted joint path (READY -> VIA -> DEPOSIT)",
            S_TO_READY: "scripted joint path to READY", S_CHECK: "holding at READY (brake, settle)",
            S_GRASP: "holding still", S_PREGRASP: "holding still", S_RELEASE: "holding still",
-           S_FAILHOME: "scripted joint path home", S_DEP_HOME: "scripted joint path home"}.get(s, "scripted joint path")
+           S_FAILHOME: "scripted joint path home", S_DEP_HOME: "scripted joint path home",
+           S_CARRY_UP: f"{pol}: carry pose by the body, palm {args.carry_angle:.0f} deg (lateral)",
+           S_SETTLE: f"{pol}: carry pose, palm {args.carry_angle:.0f} deg (settle)"}.get(s, "scripted joint path")
+    if s == S_DEPOSIT and args.carry_up and args.carry_angle < 179.0:
+        arm = f"{pol}: to the basket, palm turning down"
     hand = {S_PREGRASP: "cup", S_GRASP: "SYNC close: tactile touch + preload", S_REGRASP: "open, re-close",
-            S_RELEASE: "open (release)"}.get(s, "closed: holding the apple" if S_RTWIST == s or S_DETACH <= s <= S_DEPOSIT else "open")
-    waist = "scripted turn to the deposit yaw" if s in (S_TO_DEP, S_WAIST_DEP) else "held at the aim map's yaw"
+            S_RELEASE: "open (release)"}.get(s, "closed: holding the apple"
+                                             if S_RTWIST == s or S_DETACH <= s <= S_DEPOSIT or s in (S_CARRY_UP, S_SETTLE) else "open")
+    waist = "scripted turn to the deposit yaw" if s in (S_TO_DEP, S_WAIST_DEP, S_CARRY_UP) else "held at the aim map's yaw"
     dec = ["aim map (world model): waist yaw + approach direction, noisy trunk bearing"]
     if GRIP is not None:
         dec.append(f"grip model (world model): regrasp if P(hold) < {args.grip_q:g}")
-    return [f"phase: {NAMES[s]}", f"legs:  {legs}", f"arm:   {arm}", f"hand:  {hand}", f"waist: {waist}"] + [f"decide: {x}" for x in dec]
+    return ([f"phase: {NAMES[s]}", f"legs:  {legs}", f"arm:   {arm}", f"hand:  {hand}", f"waist: {waist}"] + [f"decide: {x}" for x in dec]
+            + (["tree:  swaying staked trunk, collidable peduncles"] if PED_N else []))
 
 
 def _annot_panel(img):
@@ -3033,6 +3073,13 @@ while app.is_running():
                 vs = torch.where(slow, torch.full_like(slow, args.carry_vscale, dtype=torch.float),
                                  torch.ones_like(slow, dtype=torch.float)).unsqueeze(-1)
                 vmax, amax = vmax * vs, amax * vs ** 0.5
+            if args.carry_vcap > 0:
+                cst = torch.tensor([s in (S_CARRY_UP, S_SETTLE, S_DEPOSIT) for s in st.tolist()], device=dev)
+                pv_ = robot.data.body_lin_vel_w[:, palm_id].norm(dim=-1)
+                vcap_s.copy_(torch.where(cst & (pv_ > args.carry_vcap), vcap_s * 0.85,
+                                         torch.clamp(vcap_s * 1.03, max=1.0)).clamp(min=0.15))
+                vcap_s.copy_(torch.where(cst, vcap_s, torch.ones_like(vcap_s)))
+                vmax = vmax * vcap_s.unsqueeze(-1)
             v = torch.clamp((desired - q_cmd) / dt, -vmax, vmax)
             err = (desired - q_cmd).abs()
             v_stop = -0.5 * amax * dt + torch.sqrt((0.5 * amax * dt) ** 2 + 2.0 * amax * err)
@@ -3445,6 +3492,7 @@ while app.is_running():
             CV_[i].append(float(_cv[i]))
             ep_info[i]["carry_v_max"] = round(max(CV_[i]), 3)
             ep_info[i]["carry_v_p90"] = round(float(np.percentile(CV_[i], 90)), 3)
+            CVS_[i].setdefault(NAMES[int(st[i])], []).append(float(_cv[i]))
         for i in (carrying & (fruit_to_pocket() > LEAVE)).nonzero(as_tuple=True)[0].tolist():
             fail(i, f"dropped on the way to the basket ({NAMES[int(st[i])]})")
             start_chain(i, [HOME])
@@ -4095,7 +4143,8 @@ while app.is_running():
                                     start_legs(i, [("carry_up", pk_[i].clone(), up_, f2, True, False, False)])
                                 carry_ready[i] = False
                                 tw[i] = dict(up=True)
-                                note(i, f"at READY: apple in the hand -> PALM UP where the hand is, the waist to {math.degrees(tgt):+.0f} deg")
+                                note(i, f"at READY: apple in the hand -> " + (f"CARRY POSE palm {args.carry_angle:.0f} deg" if args.carry_mode == "close"
+                                                                   else "PALM UP where the hand is") + f", the waist to {math.degrees(tgt):+.0f} deg")
                                 go(i, S_CARRY_UP)
                             else:
                                 note(i, f"at READY: apple in the hand -> deposit start, the waist to {math.degrees(tgt):+.0f} deg")
@@ -4194,11 +4243,12 @@ while app.is_running():
                     else:
                         drop, n_, f_, short = basket_drop(i)
                         dep_goal[i] = drop.clone()
-                        start_legs(i, [("basket", drop, -n_, f_, True, False, False)])
+                        lat_ = args.carry_angle < 179.0
+                        start_legs(i, [("basket", drop, n_ if lat_ else -n_, f_, True, False, False)])
                         carry_ready[i] = False
-                        tw[i] = dict(up=True, dep_back=(cg[0].clone(), cg[1].clone(), cg[2].clone()))
-                        note(i, f"  settled ({t:.1f} s): DEPOSIT palm up, the arm out ({short * 100:.1f} cm short), "
-                                f"the walker stands")
+                        tw[i] = dict(up=not lat_, dep_back=(cg[0].clone(), cg[1].clone(), cg[2].clone()))
+                        note(i, f"  settled ({t:.1f} s): DEPOSIT {'palm turning DOWN on the way' if lat_ else 'palm up'}, "
+                                f"the arm out ({short * 100:.1f} cm short), the walker stands")
                         go(i, S_DEPOSIT)
             elif s == S_TILT:
                 done_ = chain_step(i) if seg[i] < len(chain[i]) else True
@@ -4347,7 +4397,7 @@ if args.csv:
             "neighbours_knocked", "walk_s", "trunk_r_top_mm", "trunk_f_reach", "trunk_f_grasp", "trunk_f_detach",
             "trunk_f_transport", "trunk_f_max", "trunk_contact_s", "trunk_first", "trunk_grip", "trunk_grip_s",
             "trunk_apple_f", "trunk_links", "hang", "stem_break_cause", "stem_peak_pull_N", "stem_peak_bend_Nm",
-            "stem_peak_twist_Nm", "trunk_sway_k", "trunk_sway_k_kink", "trunk_deflect_cm", "trunk_scale", "trunk_zeta", "pull_dir", "odo_err_cm", "yaw_drift_deg", "dep_waist_deg", "dep_short_cm", "dep_walkback", "carry_up_nz", "flip_nz", "dep_retry", "carry_v_p90", "carry_v_max", "grip_p0", "grip_p1", "grip_p2", "grip_regrasp", "trunk_known", "trunk_beta_deg"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
+            "stem_peak_twist_Nm", "trunk_sway_k", "trunk_sway_k_kink", "trunk_deflect_cm", "trunk_scale", "trunk_zeta", "pull_dir", "odo_err_cm", "yaw_drift_deg", "dep_waist_deg", "dep_short_cm", "dep_walkback", "carry_up_nz", "flip_nz", "dep_retry", "carry_v_p90", "carry_v_max", "grip_p0", "grip_p1", "grip_p2", "grip_regrasp", "trunk_known", "trunk_beta_deg", "ped_peak_f", "ped_apple_f", "carry_v_states"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
     if not new_file:
         with open(args.csv, newline="") as fh0:
             _hdr = next(csv.reader(fh0), None)
@@ -4380,6 +4430,10 @@ if args.csv:
                                   trunk_scale=round(float(env._sway.scale[i]), 3),
                                   trunk_deflect_cm=round(100 * float(env._sway.peak_deflect[i]), 2))
             ep_info[i]["pull_dir"] = args.pull_dir
+            ep_info[i]["carry_v_states"] = " ".join(f"{k}:{np.percentile(v_, 90):.2f}" for k, v_ in CVS_[i].items())
+            if PED_N:
+                ep_info[i]["ped_peak_f"] = round(float(env._peduncles.peak_f[i]), 2)
+                ep_info[i]["ped_apple_f"] = round(float(env._peduncles.f_apple[i]), 2)
             _ts = T().target_stem
             ep_info[i].update(hang=int(args.hang), stem_break_cause=["", "pull", "bend", "twist"][int(_ts.break_cause[i])],
                               stem_peak_pull_N=round(float(_ts.peak_pull[i]), 2),

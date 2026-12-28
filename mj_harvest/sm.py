@@ -44,6 +44,7 @@ import mujoco  # noqa: E402
 
 import loco_np  # noqa: E402
 from replay import LEGS, Stem, apple_in_basket, build_model, qconj, qrot  # noqa: E402
+import peduncle as PEDM  # noqa: E402
 
 HC = json.load(open(os.path.join(REPO, "sim2real", "harvest_config.json")))
 HOME_Q = np.array(HC["home_q"], float)
@@ -131,6 +132,7 @@ def plan_from_dump(row):
     return P
 
 
+SOIL_DROP = 0.01                                            # m, (video) soil strips under the grass strips
 ORCH_EXPORT = os.path.join(REPO, "envs/EnvCommercialAppleTrees/out/isaac/orchard_export.npz")
 
 
@@ -157,7 +159,10 @@ def add_orchard(spec, sc, slot="end"):
         if vn < 4 or fn < 4:
             continue
         me = spec.add_mesh(name=f"orch_m{i}")
-        me.uservert = V[va:va + vn].astype(float).reshape(-1).tolist()
+        vv = V[va:va + vn].astype(float).copy()
+        if int(z_["vis_kind"][i]) == 4:
+            vv[:, 2] -= SOIL_DROP                           # the soil strips lie exactly under the grass strips: z-fighting
+        me.uservert = vv.reshape(-1).tolist()
         me.userface = F[fa:fa + fn].astype(int).reshape(-1).tolist()
         me.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
         g = body.add_geom(name=f"orch_g{i}", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"orch_m{i}")
@@ -169,9 +174,20 @@ def add_orchard(spec, sc, slot="end"):
         if tx.type == mujoco.mjtTexture.mjTEXTURE_SKYBOX:
             tx.builtin = mujoco.mjtBuiltin.mjBUILTIN_GRADIENT
             tx.rgb1, tx.rgb2 = [0.62, 0.78, 0.95], [0.95, 0.97, 1.0]
-    for gg in spec.geoms:                                   # the bench floor: hidden, the orchard terrain is drawn
-        if gg.type == mujoco.mjtGeom.mjGEOM_PLANE:
+    for gg in spec.geoms:                                   # the bench floor: not drawn (group 3; its material's
+        if gg.type == mujoco.mjtGeom.mjGEOM_PLANE:          # reflection pass flickered even when transparent)
             gg.rgba = [0.0, 0.0, 0.0, 0.0]
+            gg.group = 3
+            gg.material = ""
+    # softer light: the headlight (0.6 diffuse, 0.9 specular) + two directional lights saturated the grass to yellow
+    spec.visual.headlight.diffuse = [0.30, 0.30, 0.30]
+    spec.visual.headlight.ambient = [0.30, 0.30, 0.30]
+    spec.visual.headlight.specular = [0.05, 0.05, 0.05]
+    for k, lt in enumerate(spec.lights):
+        lt.diffuse = [0.45, 0.45, 0.42] if k == 0 else [0.20, 0.20, 0.20]
+        lt.specular = [0.1, 0.1, 0.1]
+        lt.castshadow = k == 0
+    spec.visual.quality.shadowsize = 8192
     return n_ok
 
 
@@ -184,11 +200,15 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
     env_i = int(row["env"])
     org = np.array(sc["origin"])
     spec, m, geo = build_model(sc, gains)
+    PED = bool(getattr(cfg, "ped_collide", 0))
+    if PED:
+        PEDM.add_to_spec(spec, len(sc["apples"]))
     if getattr(cfg, "orchard", 0) and video:
         n_orch = add_orchard(spec, sc)
-        m = spec.compile()
         if verbose:
             print(f"  orchard: {n_orch} visual meshes", flush=True)
+    if PED or (getattr(cfg, "orchard", 0) and video):
+        m = spec.compile()
     d = mujoco.MjData(m)
     jn = [m.joint(i).name for i in range(m.njnt)]
     hinge = [i for i in range(m.njnt) if m.jnt_type[i] == mujoco.mjtJoint.mjJNT_HINGE and jn[i] in names_i]
@@ -225,6 +245,10 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         stems.append(s)
         abody.append(m.body(f"apple{k}").id)
     afree = [m.jnt_dofadr[m.joint(f"apple{k}_free").id] for k in range(len(stems))]
+    ped = None
+    if PED:
+        tg = [(m.geom(n_).id, float(m.geom_size[m.geom(n_).id][0])) for n_ in ("trunk_low_col", "trunk_top_col")]
+        ped = PEDM.Peduncles(m, d, len(stems), int(m.body_rootid[m.body("pelvis").id]), tg)
     # arm / hand / waist
     arm_names = [str(x) for x in R["arm_names"]]
     obs_names = [str(x) for x in R["obs_arm_names"]]
@@ -302,7 +326,7 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
              path=[], tries=1, fail=None, fail_state=None, outcome="", deposited=False, tw=None, det=None,
              walk=None, h_closed=None, sync=None, odo_xy=root_xy(), odo_stance=0, odo_anchor=None, start_xy=root_xy(),
              start_yaw=base_yaw(), hold_xy=root_xy(), ext_bias=cfg.ext_noise[0] * rng.standard_normal(2), apple_goal=None,
-             back=None, cv=[], fell=False, t_done=None, max_drift=0.0, info={})
+             back=None, cv=[], fell=False, vcap_s=1.0, carry_ready=False, up_done=False, t_done=None, max_drift=0.0, info={})
     rel = d.xpos[foot_b] - d.qpos[rq:rq + 3]
     C["odo_stance"] = int(np.argmin(rel[:, 2]))
     C["odo_anchor"] = C["odo_xy"] + rel[C["odo_stance"], :2]
@@ -385,7 +409,8 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
             C["hold_t"] = C["hold_t"] + dt if ok else 0.0
             if C["hold_t"] >= 0.2:
                 ev = "reached"
-            elif C["t_leg"] >= WAYPOINT_TIMEOUT:
+            elif C["t_leg"] >= WAYPOINT_TIMEOUT * (cfg.carry_leg_timeout if cfg.carry_angle > 0 and G["name"] in ("basket", "carry")
+                                                   else 1.0):
                 ev = "timeout"
         if not ev:
             return None
@@ -422,6 +447,11 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         raw = pol(o[None])[0].astype(float)
         desired = np.clip(raw * 0.5 + arm_default, clip_lo, clip_hi)
         vmax, amax = VMAX * vscale, AMAX * math.sqrt(vscale)
+        if cfg.carry_vcap > 0 and C["st"] in ("carry_up", "settle", "deposit"):     # palm speed cap (feedback)
+            C["vcap_s"] = max(0.15, C["vcap_s"] * 0.85) if palm_v[0] > cfg.carry_vcap else min(1.0, C["vcap_s"] * 1.03)
+            vmax = vmax * C["vcap_s"]
+        else:
+            C["vcap_s"] = 1.0
         q = C["q_cmd"]
         v = np.clip((desired - q) / dt, -vmax, vmax)
         err = np.abs(desired - q)
@@ -486,6 +516,21 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         f = f / max(np.linalg.norm(f), 1e-9)
         return drop, -up, f
 
+    def carry_goal():
+        """(pocket, palm normal, finger dir): cfg.carry_pose from the right shoulder in the torso frame, the palm
+        turned cfg.carry_angle deg from palm-down toward the body's left (180 = up), the fingers forward"""
+        _, tq = frame(torso_b)
+        sh = d.xpos[sh_b].copy()
+        up, lf, fw = qrot(tq, UP), qrot(tq, np.array([0.0, 1.0, 0.0])), qrot(tq, np.array([1.0, 0.0, 0.0]))
+        th = math.radians(cfg.carry_angle)
+        n_ = -math.cos(th) * up + math.sin(th) * lf
+        return sh + qrot(tq, np.asarray(cfg.carry_pose, float)), n_ / np.linalg.norm(n_), fw
+
+    def carry_track():
+        pk_, n_, f_ = carry_goal()
+        tp, _ = frame(torso_b)
+        C["G"].update(target=pk_, normal=n_, finger=f_, p0=tp)
+
     def make_plan():
         tp, tq = frame(torso_b)
         a = apple_pos() + PL["bias"]
@@ -518,9 +563,9 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                 and C["fail_state"] in ("approach", "pregrasp", "grasp", "rtwist", "fail_back"))
 
     def tucked():
-        if C["st"] in ("start", "ready", "check", "fail_ready", "home", "done", "walk"):
+        if C["st"] in ("start", "ready", "check", "fail_ready", "home", "done", "walk", "settle"):
             return True
-        return False
+        return C["st"] == "carry_up" and C["carry_ready"]
 
     # ---------------------------------------------------------------- main loop
     sim_t = 0.0
@@ -685,8 +730,38 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                     C["info"].update(dep_waist_deg=round(math.degrees(w_dep), 1), dep_short_cm=round(short * 100, 1),
                                      odo_err_cm=round(float(np.linalg.norm(root_xy() - C["odo_xy"])) * 100, 1))
                     start_waist(w_dep)
-                    start_chain([READY_Q, VIA_Q, DEP_Q], cfg.carry_speed)
-                    go("to_dep")
+                    if cfg.carry_angle > 0:
+                        pk_, n_, f_ = carry_goal()
+                        start_legs([("carry", pk_, n_, f_, True, False, False)])
+                        C["carry_ready"], C["up_done"] = False, False
+                        go("carry_up")
+                    else:
+                        start_chain([READY_Q, VIA_Q, DEP_Q], cfg.carry_speed)
+                        go("to_dep")
+        elif st == "carry_up":
+            done_w = waist_step()
+            carry_track()
+            policy_step(cfg.carry_vscale)
+            ev = legs_step()
+            if not held:
+                fail("dropped on the way to the basket (carry_up)", then="ready")
+            else:
+                if ev is not None and not C["up_done"]:
+                    C["up_done"], C["carry_ready"] = True, True
+                    C["info"]["carry_up_nz"] = round(float(pocket_now()[1][2]), 2)
+                if C["up_done"] and done_w:
+                    go("settle")
+        elif st == "settle":
+            carry_track()
+            policy_step(cfg.carry_vscale)
+            legs_step()
+            if not held:
+                fail("dropped on the way to the basket (settle)", then="ready")
+            elif t > 1.0:
+                drop, n_, f_ = basket_drop()
+                start_legs([("basket", drop, n_, f_, True, False, False)])
+                C["carry_ready"] = False
+                go("deposit")
         elif st == "to_dep":
             done_c = chain_step()
             done_w = waist_step()
@@ -848,6 +923,11 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                 d.xfrc_applied[b, 3:] += tau
                 d.xfrc_applied[s.link, :3] += -f
                 d.xfrc_applied[s.link, 3:] += np.cross(s.pivot - d.xipos[s.link], -f)
+            if ped is not None:
+                Fp = ped.forces()
+                for k_, b_ in enumerate(abody):
+                    d.xfrc_applied[b_, :3] += Fp[k_]
+                ped.place(stems, abody, rad)
             mujoco.mj_step(m, d)
         sim_t += dt
         if verbose and int(round(sim_t / dt)) % 50 == 0:
@@ -855,7 +935,7 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                   f"yaw {math.degrees(base_yaw() - C['start_yaw']):+.0f} apple {np.round(apple_pos(), 2).tolist()} "
                   f"f2p {fruit_to_pocket() * 100:.0f}cm cmd {np.round(L.cmd[0, :3], 2).tolist()}", flush=True)
         palm_v[0] = float(np.linalg.norm(pocket_now()[0] - p_before)) / dt
-        if C["st"] in ("return", "check", "to_dep", "deposit"):
+        if C["st"] in ("return", "check", "to_dep", "deposit", "carry_up", "settle"):
             C["cv"].append(palm_v[0])
         C["max_drift"] = max(C["max_drift"], float(np.linalg.norm(root_xy() - C["start_xy"])))
         if d.qpos[rq + 2] < 0.55:
@@ -882,9 +962,10 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                mj_fail_state=C["fail_state"] or "", tries=C["tries"], fell=int(C["fell"]), t_done=C["t_done"],
                stem_broken=int(stems[0].broken), break_cause=stems[0].cause, max_drift_cm=round(C["max_drift"] * 100, 1),
                carry_v_p90=round(float(np.percentile(C["cv"], 90)), 3) if C["cv"] else "", wall_s=round(time.time() - wall, 1),
+               ped_peak_f=round(ped.peak_f, 2) if ped is not None else "",
                **C["info"])
     if video and frames:
-        write_video(video, frames, dict(res, _ext=cfg.ext_hold > 0))
+        write_video(video, frames, dict(res, _ext=cfg.ext_hold > 0, _ped=PED))
     return res
 
 
@@ -923,7 +1004,8 @@ def write_video(path, frames, res):
         dr.text((16, 46), "legs: Unitree walker (RL)  |  arm: v6.5 arm-pose policy (RL)  |  hand: SYNC close + tactile  |  "
                           "twist / pull / carry: scripted", fill=(200, 200, 200), font=small)
         dr.text((16, 76), "body: IMU heading hold, leg odometry" + (", outside-camera station keeping" if res.get("_ext") else "")
-                + "  |  no walking while the arm is out  |  decide: aim map (world model)", fill=(200, 200, 200), font=small)
+                + "  |  no walking with the arm out  |  decide: aim map (world model)"
+                + ("  |  peduncles collide" if res.get("_ped") else ""), fill=(200, 200, 200), font=small)
         out.append(np.asarray(im))
     iio.imwrite(path, np.stack(out), fps=25)
 
@@ -971,6 +1053,14 @@ def main():
     p.add_argument("--dep_waist_range", type=float, nargs=2, default=[-60.0, 15.0])
     p.add_argument("--walk_v", type=float, nargs=2, default=[0.6, 0.5])
     p.add_argument("--walk_vmin", type=float, default=0.3)
+    p.add_argument("--carry_angle", type=float, default=0.0,
+                   help="0: the scripted joint carry (READY -> VIA -> DEP); else (user 2026-12-27) the arm-pose policy carry "
+                        "pose by the body, palm turned this many deg from palm-down toward the body's left, then the "
+                        "deposit reach turns the palm down (as Isaac's --carry_up 1 --carry_mode close --carry_angle)")
+    p.add_argument("--carry_pose", type=float, nargs=3, default=[0.25, 0.0, -0.25])
+    p.add_argument("--carry_vcap", type=float, default=0.0)
+    p.add_argument("--carry_leg_timeout", type=float, default=1.0)
+    p.add_argument("--ped_collide", type=int, default=0, help="1: collidable peduncles (peduncle.py, as Isaac's)")
     a = p.parse_args()
     cfg = Cfg()
     for k, v in vars(a).items():
