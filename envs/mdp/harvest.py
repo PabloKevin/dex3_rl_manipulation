@@ -80,6 +80,10 @@ class StemParams:
     #: sideways (shear) above break_shear -- a magnet's two failure modes,
     #: shear being the weak one. None: |extra load| > break_pull.
     break_shear: tuple[float, float] | None = None
+    #: "li2016" (PendulumStem only): the measured detachment law of peduncle_law.py instead of the constant limits
+    #: above, the same during the whole episode. break_bend / break_twist then only cap the spring torques.
+    law: str = "fixed"
+    law_seed: int = 0
 
 
 class BreakableStem:
@@ -298,6 +302,18 @@ class PendulumStem(BreakableStem):
         self.u0 = torch.zeros(n, 3, device=d)            # rest rod direction, pivot -> fruit
         self.ped_len = torch.zeros(n, device=d)          # peduncle length (fruit surface -> pivot), visuals
         self.pivot0 = torch.zeros(n, 3, device=d)        # pivot at engage (the tree at rest), world
+        self.theta_deg, self.peak_theta = torch.zeros(n, device=d), torch.zeros(n, device=d)   # rod vs its rest direction
+        self.theta_break, self.pull_break = torch.zeros(n, device=d), torch.zeros(n, device=d)   # at the break
+        if self.p.law == "li2016":
+            import zlib
+            from . import peduncle_law as PL
+            self.PL = PL
+            self.s_ratio, self.theta_d = torch.ones(n, device=d), torch.full((n,), 90.0, device=d)
+            # its own generator: the trees of a seed stay the ones of the older benches
+            name = a[1] if len(a) > 1 else kw.get("object_name", "apple")
+            self._law_g = torch.Generator().manual_seed(1000003 * int(self.p.law_seed) + zlib.crc32(name.encode()))
+        elif self.p.law != "fixed":
+            raise ValueError(f"unknown stem law {self.p.law}")
         self.f_applied = torch.zeros(n, 3, device=d)     # last rod force ON THE FRUIT, world (a swaying trunk
                                                          # takes the reaction at the pivot: trunk_collider)
 
@@ -333,6 +349,14 @@ class PendulumStem(BreakableStem):
         self.ped_len[ids] = (L - rad).clamp(min=0.0)
         self.rest_force[ids] = 0.0
         self.pend[ids] = True
+        for t in (self.theta_deg, self.peak_theta, self.theta_break, self.pull_break):
+            t[ids] = 0.0
+        if self.p.law == "li2016":
+            draw = lambda v: torch.tensor(v, device=self.env.device)[  # noqa: E731
+                torch.randint(len(v), (len(ids),), generator=self._law_g).to(self.env.device)]
+            self.s_ratio[ids] = draw(self.PL.S_RATIO)
+            self.theta_d[ids] = draw(self.PL.BEND_DEG)
+            self.f_break[ids] = self.s_ratio[ids] * self.PL.fd(0.0)      # the straight-pull limit (caps the rod force)
 
     def apply(self) -> None:
         on_all = self.active & ~self.broken
@@ -393,10 +417,20 @@ class PendulumStem(BreakableStem):
 
         extra = (tension_s - self.t_rest) if self.p.pull_over_rest else tension_s
         cause = torch.zeros_like(self.break_cause)
-        cause = torch.where(self.twist > self.m_twist_break, torch.full_like(cause, 3), cause)
-        cause = torch.where(self.bend > self.m_bend_break, torch.full_like(cause, 2), cause)
-        cause = torch.where(extra > self.f_break, torch.full_like(cause, 1), cause)
+        theta = torch.rad2deg(torch.atan2(cr0.norm(dim=-1), (self.u0 * u).sum(-1)))
+        self.theta_deg = torch.where(on, theta, self.theta_deg)
+        self.peak_theta = torch.maximum(self.peak_theta, theta * on)
+        if self.p.law == "li2016":
+            limit = self.s_ratio * self.PL.fd(theta.clamp(max=self.PL.THETA_MAX))
+            cause = torch.where(theta > self.theta_d, torch.full_like(cause, 2), cause)
+            cause = torch.where(extra > limit, torch.full_like(cause, 1), cause)
+        else:
+            cause = torch.where(self.twist > self.m_twist_break, torch.full_like(cause, 3), cause)
+            cause = torch.where(self.bend > self.m_bend_break, torch.full_like(cause, 2), cause)
+            cause = torch.where(extra > self.f_break, torch.full_like(cause, 1), cause)
         newly = on & (cause > 0)
+        self.theta_break = torch.where(newly, theta, self.theta_break)
+        self.pull_break = torch.where(newly, extra, self.pull_break)
         self.break_cause = torch.where(newly, cause, self.break_cause)
         self.broken |= newly
         on = on & ~newly

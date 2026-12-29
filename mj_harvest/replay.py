@@ -78,6 +78,18 @@ def sway_inertia(r_low, r_top, H):
 
 
 # ---------------------------------------------------------------- the stem (harvest.PendulumStem), numpy
+def _load_law():
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("peduncle_law", os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "envs", "mdp", "peduncle_law.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+PLAW = _load_law()
+
+
 class Stem:
     def __init__(self, d: dict, mass: float, radius: float):
         g = lambda k, dflt=0.0: np.array(d[k], float) if k in d else dflt  # noqa: E731
@@ -89,6 +101,10 @@ class Stem:
         for k in ("k_pull", "k_bend", "k_twist", "c_pull", "c_bend", "c_twist", "f_break", "m_bend_break", "m_twist_break"):
             setattr(self, k, float(d[k]))
         self.mass, self.radius = mass, radius
+        # the measured law (envs/mdp/peduncle_law.py) when the dump carries it: --stem_law li2016
+        self.s_ratio = float(d["s_ratio"]) if "s_ratio" in d else None
+        self.theta_d = float(d.get("theta_d", 90.0))
+        self.theta = self.peak_theta = self.theta_break = self.pull_break = 0.0
         self.broken, self.cause, self.t_break = False, 0, None
         self.peak_pull = self.peak_bend = self.peak_twist = 0.0
         self.f_applied = np.zeros(3)
@@ -128,13 +144,22 @@ class Stem:
         pull, bend, twist = abs(tension_s), self.k_bend * ang, abs(self.k_twist * twist_angle)
         self.peak_pull, self.peak_bend, self.peak_twist = max(self.peak_pull, pull), max(self.peak_bend, bend), max(self.peak_twist, twist)
         cause = 0
-        if twist > self.m_twist_break:
-            cause = 3
-        if bend > self.m_bend_break:
-            cause = 2
-        if tension_s > self.f_break:          # pull_over_rest False (the bench's stems)
-            cause = 1
+        self.theta = math.degrees(math.atan2(np.linalg.norm(cr0), float(self.u0 @ u)))
+        self.peak_theta = max(self.peak_theta, self.theta)
+        if self.s_ratio is not None:
+            if self.theta > self.theta_d:
+                cause = 2
+            if tension_s > self.s_ratio * PLAW.fd(min(self.theta, PLAW.THETA_MAX)):
+                cause = 1
+        else:
+            if twist > self.m_twist_break:
+                cause = 3
+            if bend > self.m_bend_break:
+                cause = 2
+            if tension_s > self.f_break:          # pull_over_rest False (the bench's stems)
+                cause = 1
         if cause:
+            self.theta_break, self.pull_break = self.theta, tension_s
             self.broken, self.cause, self.t_break = True, cause, t
             self.f_applied[:] = 0.0
             return None

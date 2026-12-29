@@ -156,6 +156,14 @@ p.add_argument("--stem_break_pull", type=float, nargs=2, default=[6.0, 10.0],
                     "neighbours, is beyond the sim Dex3 grip: median 12 N measured; 0 0 = the tree's)")
 p.add_argument("--target_bend", type=float, nargs=2, default=[0.15, 0.25],
                help="the TARGET's sideways-bend break moment once held, N*m (the pull is mostly across the stem)")
+p.add_argument("--stem_law", choices=["weaken", "li2016"], default="weaken",
+               help="weaken: --stem_break_pull / --target_bend once the hand holds the target (benches up to 2026-12-28). "
+                    "li2016: the measured law of envs/mdp/peduncle_law.py, the same during the whole episode for every "
+                    "apple; a target knocked off before the close starts ends the episode as a miss (needs --hang 1)")
+p.add_argument("--ik_balance", type=int, default=0,
+               help="(--control ik on --loco) 1: the plan is recomputed at READY from the body's pose then (the policy sets "
+                    "its goal there too) and on a retry; no plan -> the robot steps (--walk 1) to where there is one; "
+                    "the return with the apple at --carry_speed")
 p.add_argument("--carry_speed", type=float, default=0.6, help="scripted moves with the apple in the hand, rad/s (robot 0.6)")
 p.add_argument("--neighbour_bend", type=float, nargs=2, default=[0.5, 0.9],
                help="every stem's sideways-bend break moment, N*m (~7-13 N push at the fruit; the tree's own 0.25-0.45 "
@@ -681,6 +689,9 @@ if args.stems == "magnet":
     from envs.mdp.pregrasp import MAGNET_STEM_PARAMS
     sp.update(MAGNET_STEM_PARAMS)
 sp["break_bend"] = tuple(args.neighbour_bend)
+if args.stem_law == "li2016":
+    assert args.hang and args.one_try and args.stems == "tree", "--stem_law li2016 needs --hang 1 --one_try 1 --stems tree"
+    sp.update(law="li2016", law_seed=args.seed)
 cfg.events.randomize_tree.params.update(cluster_sizes=(1,), cluster_weights=(1.0,))      # no touching clusters
 cfg.events.randomize_tree.params["stem_params"] = sp
 cfg.events.randomize_tree.params["new_tree_each_reset"] = False
@@ -795,6 +806,11 @@ try:
     _AF_CFG.resolve(env.scene)
 except Exception:
     pass
+from envs.mdp.observations import apple_force_per_link  # noqa: E402
+FF_LINKS = [["right_hand_thumb_0_link", "right_hand_thumb_1_link", "right_hand_thumb_2_link"],
+            ["right_hand_index_0_link", "right_hand_index_1_link"], ["right_hand_middle_0_link", "right_hand_middle_1_link"]]
+FF_BUF = torch.zeros(10, N, 3, device=dev)                                     # 0.2 s
+FF_ST = [{} for _ in range(N)]
 ST_ = {k: torch.zeros(N, device=dev) for k in ("qd_max", "qdd_max", "jk_max", "jk_ss", "jk_n", "f_apple", "n")}
 ST_["qd_prev"] = torch.zeros(N, len(arm_ids), device=dev)
 ST_["qdd_prev"] = torch.zeros(N, len(arm_ids), device=dev)
@@ -1661,7 +1677,7 @@ def choose_apples(i):
 def weaken_target(i):
     """Once the hand holds it: the target's pull limit within the sim grip's reach (until then it keeps the tree's
     15-25 N, so the reach does not knock it off)."""
-    if args.stem_break_pull[1] > 0:
+    if args.stem_law == "weaken" and args.stem_break_pull[1] > 0:
         lo, hi = args.stem_break_pull
         T().target_stem.f_break[i] = lo + (hi - lo) * float(torch.rand(1))
         lo, hi = args.target_bend
@@ -1822,16 +1838,76 @@ def picker_frame(i, p):
     return [float(x) for x in (v - URDF_TORSO0.to(dev))]
 
 
+def ik_ask(i, shift=(0.0, 0.0)):
+    """the picker's grasp plan for env i's apple, the base moved by shift (pelvis frame, m)"""
+    rad = float(env._apple_radius[i]) if isinstance(getattr(env, "_apple_radius", None), torch.Tensor) else 0.04
+    mv = lambda p: [p[0] - shift[0], p[1] - shift[1], p[2]]  # noqa: E731
+    nbs = [mv(picker_frame(i, T().objs[k].data.root_pos_w[i])) for k in range(1, T().n) if not bool(parked[i, k])]
+    return robot_moves().ask(op="grasp_plan", target=mv(picker_frame(i, aim_point(i))), neighbours=nbs, radius=rad,
+                             attempts=args.ik_attempts, standoff=args.ik_standoff)
+
+
+def ik_step_shift(i):
+    """--ik_balance: the base step (pelvis frame, m) for an apple the solver has no plan for: the smallest one with a plan
+    there and, among the first four, the one with most plans 5 cm around it (the walker ends some cm off) -> (dx, dy) or
+    None. The same step limits as plan_step."""
+    p0, _ = pelvis_axes(i, aim_point(i) - frames()[0][i])
+    _, yaw_ = pelvis_axes(i, torch.zeros(3, device=dev))
+    cy_, sy_ = math.cos(yaw_), math.sin(yaw_)
+    bx = (env.scene.env_origins[i, :2] + torch.tensor(bk.CENTER_XY, device=dev, dtype=torch.float32) - robot.data.root_pos_w[i, :2]).tolist()
+    cells = [(dx * 0.05, dy * 0.05) for dx in range(-3, 10) for dy in range(-7, 8)]
+    cells = [c for c in cells if math.hypot(*c) >= 0.149 and c[0] <= float(p0[0]) - 0.30
+             and math.hypot(cy_ * c[0] - sy_ * c[1] - bx[0], sy_ * c[0] + cy_ * c[1] - bx[1]) >= args.walk_basket_clear]
+    cells.sort(key=lambda c: math.hypot(*c))
+    ok_ = {}
+    has = lambda c: ok_.setdefault((round(c[0], 2), round(c[1], 2)), bool(ik_ask(i, c)["ok"]))  # noqa: E731
+    found = []
+    for c in cells[:60]:
+        if has(c):
+            found.append((sum(has((c[0] + a, c[1] + b)) for a, b in ((0.05, 0), (-0.05, 0), (0, 0.05), (0, -0.05))), c))
+            if len(found) >= 4 or found[-1][0] == 4:
+                break
+    if not found:
+        return None
+    return max(found, key=lambda f_: (f_[0], -math.hypot(*f_[1])))[1]
+
+
+def ik_replan(i):
+    """--ik_balance: the plan again from the body's pose now; no plan: the previous one is kept. -> True when the waist
+    has to turn first"""
+    old = ik_plan[i]
+    res = ik_ask(i)
+    if not res["ok"]:
+        note(i, "IK REPLAN: none from here, the previous plan is kept")
+        return False
+    ik_plan[i] = res["cands"][0]
+    yaw_t, w0 = float(ik_plan[i]["waist"]), float(w_ep[i])
+    note(i, f"IK REPLAN: waist {math.degrees(w0):+.0f} -> {math.degrees(yaw_t):+.0f} deg, el {ik_plan[i]['el']:+.0f} az "
+            f"{ik_plan[i]['az']:+.0f} (before: el {old['el']:+.0f} az {old['az']:+.0f})")
+    if abs(yaw_t - w0) > math.radians(1.0):
+        aim_w[i] = (w0, yaw_t, max(0.6, 1.875 * abs(yaw_t - w0) / WAIST_SPEED), 0.0)
+        w_ep[i] = yaw_t
+        return True
+    return False
+
+
 def ik_aim(i):
     """--control ik: the picker's grasp plan for env i's apple -> None, or "stop" (no plan: skipped)"""
     aim_n[i], aim_w[i] = None, None
     ik_plan[i] = None
-    rad = float(env._apple_radius[i]) if isinstance(getattr(env, "_apple_radius", None), torch.Tensor) else 0.04
-    nbs = [picker_frame(i, T().objs[k].data.root_pos_w[i]) for k in range(1, T().n) if not bool(parked[i, k])]
     t0_ = time.time()
-    res = robot_moves().ask(op="grasp_plan", target=picker_frame(i, aim_point(i)), neighbours=nbs, radius=rad,
-                            attempts=args.ik_attempts, standoff=args.ik_standoff)
+    res = ik_ask(i)
     ep_info[i].update(ik_ms=round(1000 * (time.time() - t0_)), ik_n=len(res["cands"]))
+    if not res["ok"] and args.ik_balance and LOCO is not None and args.walk and walk_n[i] < args.walk_max:
+        c_ = ik_step_shift(i)
+        note(i, f"no IK plan ({res['why'][:80]}): step {None if c_ is None else [round(v, 2) for v in c_]} "
+                f"({time.time() - t0_:.0f} s of solver)")
+        if c_ is not None:
+            walk_n[i] += 1
+            ep_info[i]["walks"] = walk_n[i]
+            ep_info[i][f"walk{walk_n[i]}_cm"] = f"{c_[0] * 100:+.0f} {c_[1] * 100:+.0f}"
+            start_walk(i, c_[0], c_[1], "apple", f"{walk_n[i]} (the IK has no plan from here)")
+            return "stop"
     if not res["ok"]:
         why = f"skipped: no IK plan ({res['why'][:120]})"
         note(i, why.upper())
@@ -1886,7 +1962,7 @@ def ik_start_return(i):
     rev = ik_back_q[i] or [READY.clone()]
     k = min(range(len(rev)), key=lambda j: float((rev[j] - q_cmd[i]).abs().max()))
     pts = rev[k + 1:] if k + 1 < len(rev) else rev[-1:]
-    start_chain(i, pts)
+    start_chain(i, pts, **({"speed": args.carry_speed} if args.ik_balance and not outcome[i] else {}))
     ik_on[i] = True
 
 
@@ -1992,6 +2068,7 @@ def start_reach(i):
 
 
 walk_n = [0] * N
+ik_re = [0] * N                                    # (ik_balance) the try whose plan was already refreshed at READY
 # --arm_start limp: the right arm as the real robot logs show it at power-on with the motors off (g1_logs, 7 sessions:
 # shoulder roll ~0, the hand against the thigh) -> the escape path to HOME
 LIMP_Q = {"limp_a": [0.02, -0.04, -0.15, 1.08, -0.01, 0.1, 0.0], "limp_b": [0.06, -0.02, -1.04, 1.3, 0.0, -0.05, -0.07],
@@ -2217,6 +2294,9 @@ def finish_fail(i):
         if on_tree and tries[i] <= args.retry_on_tree and sim_t < args.max_s - args.retry_min_left_s:
             note(i, f"RETRY {tries[i]}: the apple is still on the tree ({outcome[i][:60]})")
             ep_info[i]["tries"] = tries[i] + 1
+            if IK and args.ik_balance and ik_plan[i] is not None:
+                aim_w[i] = None
+                ik_replan(i)
             begin_apple(i, new_tree=False)
             return
     if args.one_try:
@@ -2263,7 +2343,7 @@ def mj_event(i, kind, **kw):
 def _stem_dump(stem, i):
     keys = ["pivot", "pivot0", "l0", "t_rest", "u0", "stem_b", "quat0", "axis", "end_local", "k_pull", "k_lat", "k_bend",
             "k_twist", "c_pull", "c_bend", "c_twist", "f_break", "m_bend_break", "m_twist_break", "rest_force", "active",
-            "broken", "pend"]
+            "broken", "pend", "s_ratio", "theta_d"]
     return {k: _l(getattr(stem, k)[i]) for k in keys if hasattr(stem, k)}
 
 
@@ -3190,6 +3270,19 @@ while app.is_running():
             ST_["f_apple"] = torch.where(_ok, torch.maximum(ST_["f_apple"], _af), ST_["f_apple"])
         except Exception:
             pass
+        # force of each finger ON THE APPLE (sum of its links): 0.2 s running mean, its largest value per phase and
+        # the phase mean of the hardest finger (Li et al. 2016: bruises at ~11 N per finger, held grips)
+        _fa = apple_force_per_link(env, _AF_CFG, [l for g in FF_LINKS for l in g])
+        _fa = torch.stack([v.sum(-1) for v in _fa.split([len(g) for g in FF_LINKS], dim=-1)], dim=-1)      # [N, 3]
+        FF_BUF = torch.cat([FF_BUF[1:], _fa.unsqueeze(0)])
+        _fs = FF_BUF.mean(0).amax(-1)
+        for k in range(N):
+            sk = int(st[k])
+            ph_ = ("grasp" if sk in (S_GRASP, S_REGRASP) else "detach" if sk in (S_TWIST, S_RTWIST, S_JTWIST, S_ROLL, S_DETACH)
+                   else "carry" if holding[k] and S_RETURN <= sk <= S_RELEASE and not deposited[k] else None)
+            if ph_:
+                r_ = FF_ST[k].setdefault(ph_, [0.0, 0.0, 0])
+                r_[0] = max(r_[0], float(_fs[k])); r_[1] += float(_fa[k].max()); r_[2] += 1
         _ff = finger_forces().sum(-1)
         if TRUNK:
             _tf = TKC.link_forces(env).cpu()                     # [N, links + apple]
@@ -3497,6 +3590,18 @@ while app.is_running():
             fail(i, f"dropped on the way to the basket ({NAMES[int(st[i])]})")
             start_chain(i, [HOME])
             go(i, S_DEP_HOME)
+        if args.stem_law == "li2016":
+            _brk = T().target_stem.broken & T().target_stem.active
+            for i in _brk.nonzero(as_tuple=True)[0].tolist():
+                if int(st[i]) in (S_TO_READY, S_APPROACH, S_PREGRASP, S_WALK) and not ep_info[i].get("knocked"):
+                    _ts = T().target_stem                    # off the tree before the close started: a miss, no retry
+                    ep_info[i]["knocked"] = 1
+                    note(i, f"KNOCKED OFF in {NAMES[int(st[i])]}: stem angle {float(_ts.theta_break[i]):.0f} deg, tension "
+                            f"{float(_ts.pull_break[i]):.1f} N (s {float(_ts.s_ratio[i]):.2f}, bend limit {float(_ts.theta_d[i]):.0f} deg)")
+                    fail(i, "knocked off the tree in the approach")
+                    if LOCO is not None:
+                        LOCO.cmd[i, :3] = 0.0
+                    go(i, S_DONE)
         for i in range(N):
             s = int(st[i])
             t = float(t_st[i])
@@ -3537,6 +3642,10 @@ while app.is_running():
                 if (seg[i] < len(chain[i]) and chain_step(i)) or (seg[i] >= len(chain[i]) and w_ok):
                     if not w_ok:
                         continue
+                    if s == S_TO_READY and IK and args.ik_balance and ik_re[i] != tries[i]:
+                        ik_re[i] = tries[i]
+                        if ik_replan(i):
+                            continue                         # the waist turns, then the approach (once per try)
                     if s == S_TO_READY and IK:
                         ik_start_approach(i)
                         note(i, "APPROACH: the picker's IK joint path, READY -> standoff -> apple")
@@ -4398,6 +4507,8 @@ if args.csv:
             "trunk_f_transport", "trunk_f_max", "trunk_contact_s", "trunk_first", "trunk_grip", "trunk_grip_s",
             "trunk_apple_f", "trunk_links", "hang", "stem_break_cause", "stem_peak_pull_N", "stem_peak_bend_Nm",
             "stem_peak_twist_Nm", "trunk_sway_k", "trunk_sway_k_kink", "trunk_deflect_cm", "trunk_scale", "trunk_zeta", "pull_dir", "odo_err_cm", "yaw_drift_deg", "dep_waist_deg", "dep_short_cm", "dep_walkback", "carry_up_nz", "flip_nz", "dep_retry", "carry_v_p90", "carry_v_max", "grip_p0", "grip_p1", "grip_p2", "grip_regrasp", "trunk_known", "trunk_beta_deg", "ped_peak_f", "ped_apple_f", "carry_v_states"] + [f"fit{k}_{c}" for k in range(3) for c in ("err_mm", "off_cm", "true_off_cm", "blocked")]
+    keys += ["stem_law", "knocked", "stem_s", "stem_theta_d", "stem_peak_theta_deg", "stem_break_theta_deg", "stem_break_pull_N"]
+    keys += [f"ff_{p_}_{m_}_N" for p_ in ("grasp", "detach", "carry") for m_ in ("max", "mean")]
     if not new_file:
         with open(args.csv, newline="") as fh0:
             _hdr = next(csv.reader(fh0), None)
@@ -4439,6 +4550,15 @@ if args.csv:
                               stem_peak_pull_N=round(float(_ts.peak_pull[i]), 2),
                               stem_peak_bend_Nm=round(float(_ts.peak_bend[i]), 3),
                               stem_peak_twist_Nm=round(float(_ts.peak_twist[i]), 3))
+            ep_info[i]["stem_law"] = args.stem_law
+            if args.hang:
+                ep_info[i].update(stem_peak_theta_deg=round(float(_ts.peak_theta[i]), 1),
+                                  stem_break_theta_deg=round(float(_ts.theta_break[i]), 1), stem_break_pull_N=round(float(_ts.pull_break[i]), 2))
+            if args.stem_law == "li2016":
+                ep_info[i].update(knocked=int(ep_info[i].get("knocked", 0)), stem_s=round(float(_ts.s_ratio[i]), 3),
+                                  stem_theta_d=round(float(_ts.theta_d[i]), 1))
+            for p_, r_ in FF_ST[i].items():
+                ep_info[i].update({f"ff_{p_}_max_N": round(r_[0], 2), f"ff_{p_}_mean_N": round(r_[1] / max(r_[2], 1), 2)})
             if TRUNK:
                 D_ = TK_[i]
                 ep_info[i].update({f"trunk_{k_}": round(D_[k_], 2) for k_ in

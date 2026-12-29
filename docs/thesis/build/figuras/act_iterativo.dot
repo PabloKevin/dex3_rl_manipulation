@@ -1,0 +1,11 @@
+digraph G { graph [fontname="Liberation Sans", fontsize=11, labeljust=l, labelloc=t, newrank=true, nodesep=.3, ranksep=.32, splines=ortho, pad=.08 ];
+ node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", penwidth=1.3, margin=".14,.08"]; edge [fontname="Liberation Sans", fontsize=10, arrowsize=.75, penwidth=1.2];
+ subgraph cluster_f { label=<<b>act</b> Desarrollo iterativo del sistema>; color="#444444"; penwidth=1.2; margin=14; i [shape=circle, style=filled, fillcolor=black, color=black, label="", width=.2, fixedsize=true]; f [shape=doublecircle, style=filled, fillcolor=black, label="", width=.15, fixedsize=true];
+a [label=<<font point-size="9">«simulación»</font><br/>Modelar robot, árbol<br/>y contacto>, fillcolor="#cce3fd", color="#1757ac"];
+b [label=<<font point-size="9">«simulación»</font><br/>Entrenar y evaluar<br/>la política>, fillcolor="#cce3fd", color="#1757ac"];
+c [label=<<font point-size="9">«robot real»</font><br/>Probar con la maqueta<br/>octubre de 2026>, fillcolor="#fde0cd", color="#b8480c"];
+d [label=<<font point-size="9">«análisis»</font><br/>Interpretar registros<br/>y notas>, fillcolor="#c9f0e6", color="#00705a"];
+e [label=<<font point-size="9">«simulación»</font><br/>Corregir el simulador<br/>y el control>, fillcolor="#cce3fd", color="#1757ac"];
+g [label=<<font point-size="9">«simulación»</font><br/>Evaluar la versión final<br/>en dos motores de física>, fillcolor="#cce3fd", color="#1757ac"];
+h [label=<<font point-size="9">«trabajo futuro»</font><br/>Validar la versión final<br/>en el robot>, fillcolor="#efefef", color="#666666", style="rounded,filled,dashed"];
+{rank=same; i->a->b->c;} {rank=same; g->e [style=invis]; e->d [dir=back];} c->d; e->b; b->g; g->h [style=dashed]; {rank=same; f->h [dir=back, style=dashed];} } }
