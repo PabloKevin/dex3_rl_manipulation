@@ -56,7 +56,9 @@ def caratula(D):
     R["Anteproyecto"].addnext(fill(copy.deepcopy(nom), "Correo electrónico", "pablo.pereira.p@estudiantes.utec.edu.uy"))
     fill(R["Docente/s tutor/es"], "Docente/s tutor/es", "Nahuel Deniz, Lucas Baldezzari")
     tit = next(p for p in D.d.paragraphs if p.text.startswith("CONTROL DEL TREN SUPERIOR"))
-    D.note(tit.runs, "Sugerencia, sin aplicar: el título se conserva como en el anteproyecto. Si los tutores aceptan un cambio, podría reflejar que el sistema final es híbrido y que cosecha con un solo brazo. Por ejemplo: «Sistema híbrido de cosecha de manzanas con un brazo y una mano sensorizada de un robot humanoide mediante aprendizaje por refuerzo profundo».")
+    tit.runs[0].text = "COSECHA DE MANZANAS CON UN ROBOT HUMANOIDE DE MANOS HÁBILES Y SENSORIZADAS MEDIANTE CONTROL HÍBRIDO BASADO EN APRENDIZAJE POR REFUERZO PROFUNDO"
+    for x in tit.runs[1:]: x.text = ""
+    D.note(tit.runs[:1], "Título cambiado el 30/12/2026 por decisión de Pablo; falta confirmarlo con los tutores. Título del anteproyecto: «Control del tren superior de un robot humanoide con manos hábiles y sensorizadas para la cosecha de manzanas mediante aprendizaje por refuerzo profundo».")
     fill(R["Fecha de Entrega"], "Fecha de presentación", "18/01/2027"); t.remove(R["Código Anteproyecto"])
 
 def tramo(D, a, b):
@@ -108,8 +110,8 @@ def capitulo1(D):
     D.H(3, "Objetivos Específicos"); i4, i5 = (next(i for i, x in enumerate(obj[3:]) if w in x) for w in ("por ejemplo", "al menos algunos"))
     D.L(obj[3:], num=True, c={i4: "Sugerencia, sin aplicar: quitar «por ejemplo» y «etc.» y dejar la lista cerrada. Un objetivo abierto no permite verificar si se cumplió. Conviene consultarlo con los tutores.",
         i5: "Sugerencia, sin aplicar: cambiar «al menos algunos escenarios de prueba» por «escenarios de prueba». Conviene consultarlo con los tutores."})
-    D.P("El título y los objetivos conservan la formulación del anteproyecto. Durante el desarrollo, el alcance se precisó en dos aspectos. El aprendizaje por refuerzo quedó concentrado en la aproximación de un solo brazo, el derecho, y las demás fases se resolvieron con rutinas programadas. El quinto objetivo, a su vez, extiende al robot real lo que el objetivo general plantea en simulación. La {S:alcance} detalla ambas cuestiones.",
-        c="En los objetivos solo se quitaron dos comas (general y quinto). Las demás sugerencias están en comentarios sobre la carátula y los objetivos 4 y 5.")
+    D.P("Los objetivos conservan la formulación del anteproyecto. El título, en cambio, se ajustó para reflejar que el sistema final es híbrido. Durante el desarrollo, el alcance se precisó en dos aspectos. El aprendizaje por refuerzo quedó concentrado en la aproximación de un solo brazo, el derecho, y las demás fases se resolvieron con rutinas programadas. El quinto objetivo, a su vez, extiende al robot real lo que el objetivo general plantea en simulación. La {S:alcance} detalla ambas cuestiones.",
+        c="En los objetivos solo se quitaron dos comas (general y quinto). Las demás sugerencias están en comentarios sobre los objetivos 4 y 5.")
     D.H(2, "ALCANCE Y LIMITACIONES", "alcance")
     D.P("Cosechar una manzana con un robot humanoide involucra percepción, equilibrio, movimiento del brazo, contacto y transporte. Este trabajo no desarrolla todos esos componentes desde cero. En esta sección se delimita qué se construyó, qué se tomó de terceros y qué no permiten afirmar los resultados.")
     D.H(3, "Alcance")
@@ -119,6 +121,10 @@ def capitulo1(D):
          "El **agarre** y el **desprendimiento** se resuelven con rutinas programadas. El cierre de los dedos se regula con dos señales de contacto: la presión medida por la mano y el atraso de cada articulación respecto de su posición deseada. También se entrenaron agentes para el agarre, pero no superaron a la rutina programada, por lo que no integran el sistema final.",
          "El **equilibrio y la marcha** quedan a cargo de un controlador de Unitree, que no se modificó."],
         c="Agentes de agarre frente al cierre programado: docs/system_overview (SYSTEM_OVERVIEW 2026-12-12, fila «Grasp v2 / v3»): 52/80 y 52/80 frente a 49/80, sin ganancia clara. El detalle irá en el capítulo 4 y en el anexo.")
+    D.P("El sistema coordina la cintura, el brazo y la mano, pero la cosecha se realiza solo con el brazo y la mano derechos. Esta decisión simplificó el desarrollo, ya que probar cada modificación con ambos brazos habría duplicado los casos por evaluar. Se buscó primero un sistema confiable con un brazo, para a futuro trasladarlo al otro. En esta tesis no se desarrolló ni se ensayó la cosecha con el brazo izquierdo. Como ambos brazos son simétricos, se espera que el procedimiento sea similar, aunque no se comprobó. Elegir qué brazo usar para cada fruta y hacia dónde girar la cintura en ese caso es un problema distinto, que queda fuera del alcance.",
+        c="Párrafo nuevo (30/12/2026), a pedido de Pablo: por qué se trabajó con un solo brazo.")
+    D.P("La cámara actual también limita el provecho de un segundo brazo. Su campo visual es reducido ({S:evovision}), de modo que en cada imagen aparecen pocas manzanas y muy cercanas entre sí. Ambos brazos trabajarían entonces sobre casi las mismas frutas. Con más cámaras, por ejemplo una en cada muñeca, la zona observable sería mayor y se aprovecharía mejor el alcance de los dos.",
+        c="Observación de Pablo (30/12/2026). El campo visual reducido está medido (O1: 16 % del volumen de entrenamiento visible con la cintura al frente). La cantidad de manzanas por imagen y el beneficio de más cámaras no se midieron.")
     D.P("La evaluación cuantitativa se realizó en simulación, sobre árboles generados con geometría, rigidez y frutos variables. El mismo sistema se ejecutó además en un segundo motor de física para comprobar que su desempeño no dependiera de un único simulador.")
     D.P("La evaluación respeta una regla: ninguna decisión del sistema puede apoyarse en un dato que el robot real no tendría. El simulador conoce la posición exacta de cada fruta y el instante en que se corta el pedúnculo, pero esa información se reserva para entrenar y para calificar el resultado. Una revisión del programa mostró que las versiones anteriores no la cumplían por completo. La corrección se describe en la {S:evoinfo}.")
     D.FIG("act", FIG + "act_cosecha.png", 15.2, "Diagrama de actividad de la cosecha en el sistema final. Azul: política aprendida; naranja: rutinas programadas; verde: percepción visual; violeta: controlador de terceros. Notación SysML. Elaboración propia.")
@@ -389,7 +395,7 @@ def anexos(D):
 def construir(out, labels=None, pages=None, entries=None):
     D = Tesis(HERE + "/base_anteproyecto.docx", pages); D.labels = labels if labels is not None else type("X", (dict,), {"get": lambda s, k, d=None: "0.0"})()
     caratula(D); preliminares(D, entries or []); capitulo1(D); capitulo2(D); esqueleto(D); bibliografia(D); anexos(D)
-    D.d.core_properties.title = "Control del tren superior de un robot humanoide con manos hábiles y sensorizadas para la cosecha de manzanas mediante aprendizaje por refuerzo profundo"; D.d.core_properties.author = "Pablo Kevin Pereira Pérez"; D.d.core_properties.language = "es-UY"
+    D.d.core_properties.title = "Cosecha de manzanas con un robot humanoide de manos hábiles y sensorizadas mediante control híbrido basado en aprendizaje por refuerzo profundo"; D.d.core_properties.author = "Pablo Kevin Pereira Pérez"; D.d.core_properties.language = "es-UY"
     x = etree.tostring(D.d.element).decode()  # las imágenes del anteproyecto que ya no se usan no deben viajar en el archivo
     for r in [k for k, v in D.d.part.rels.items() if v.reltype.endswith("/image") and f'"{k}"' not in x]: del D.d.part.rels[r]
     D.d.save(out); return D
