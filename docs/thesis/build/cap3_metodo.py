@@ -28,7 +28,7 @@ def metodologia(D):
     D.P("Durante el desarrollo se realizaron muchas comparaciones con pocos árboles, sin corrección por multiplicidad. Esas pruebas se utilizaron para orientar decisiones y no como confirmación. Las diferencias de tres o cuatro árboles entre corridas se consideraron ruido, porque un pequeño cambio inicial altera los contactos posteriores.", c="±3 árboles de 48 a 80: observado al repetir corridas de control (null48).")
 def desarrollo(D):
     D.H(3, "Equipos y Materiales", "equipos")
-    D.P("La {T:equipos} reúne los equipos y programas utilizados. La simulación y los entrenamientos de las políticas v5, v6 y v6.5 se ejecutaron en una computadora portátil.")
+    D.P("La {T:equipos} reúne los equipos y programas utilizados. La simulación y los entrenamientos de las políticas v5, v6 y v6.5 se ejecutaron en una computadora portátil. El Anexo B resume el cronograma y los costos del proyecto.")
     D.TAB("equipos", "Equipos, materiales y programas.", [["Elemento", "Descripción", "Uso"],
         ["Robot", "Unitree G1, 29 articulaciones sin contar las manos", "Plataforma de cosecha"], ["Mano", "Unitree Dex3-1, tres dedos y siete articulaciones, 33 celdas táctiles activas", "Agarre y contacto"],
         ["Cámara", "Intel RealSense D435i en la cabeza, 424×240 píxeles", "Localización de manzanas"], ["Cómputo embarcado", "Unitree/NVIDIA Jetson", "Detección, política y servidor de brazo"],

@@ -317,6 +317,8 @@ def esqueleto(D):
     import cap6; cap6.recomendaciones(D)
 
 NUEVAS = [
+ "Uruguay. (2025). *Decreto n.º 339/025: Fijación de tarifas de UTE. Enero 2026*. IMPO. https://www.impo.com.uy/bases/decretos/339-2025",
+ "Krueger, E., Gehrke, O., Cravetz, M., Sytsma, M., Hemming, J., & Davidson, J. R. (2025). Detecting apple abscission during robotic harvesting with force and pressure sensing. *IFAC-PapersOnLine*, *59*(23), 419–424. https://doi.org/10.1016/j.ifacol.2025.11.824",
  "Szeliski, R. (2022). *Computer vision: Algorithms and applications* (2.ª ed.). Springer. https://doi.org/10.1007/978-3-030-34372-9",
  "McNemar, Q. (1947). Note on the sampling error of the difference between correlated proportions or percentages. *Psychometrika*, *12*(2), 153–157. https://doi.org/10.1007/BF02295996",
  "Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. *Journal of the American Statistical Association*, *22*(158), 209–212. https://doi.org/10.1080/01621459.1927.10502953",
@@ -328,7 +330,7 @@ NUEVAS = [
  "Rudin, N., Hoeller, D., Reist, P., & Hutter, M. (2022). Learning to walk in minutes using massively parallel deep reinforcement learning. *Proceedings of the 5th Conference on Robot Learning* (PMLR 164), 91–100. https://proceedings.mlr.press/v164/rudin22a.html",
  "Todorov, E., Erez, T., & Tassa, Y. (2012). MuJoCo: A physics engine for model-based control. *2012 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)*, 5026–5033. https://doi.org/10.1109/IROS.2012.6386109",
 ]
-FUERA = ("Banco de Seguros", "Banco República", "Dukor", "Cabrera", "Zhu, M.")  # no citadas
+FUERA = ("Dukor", "Zhu, M.")  # no citadas
 def bibliografia(D):
     import unicodedata
     D.chapter("B", "BIBLIOGRAFÍA"); k = [e for e in D.src if e.tag == qn("w:p")]
@@ -342,7 +344,7 @@ def bibliografia(D):
     D.refs = R
 def anexos(D):
     import cap4_resultados as R; R.anexo(D)
-    D.chapter("B", "ANEXO B. COSTOS DEL PROYECTO"); D.P("[COMPLETAR: solo si los tutores lo piden. Base: sección 6 y anexos del anteproyecto.]")
+    D.chapter("B", "ANEXO B. CRONOGRAMA Y COSTOS DEL PROYECTO"); import anexo_costos; anexo_costos.costos(D)
 
 def construir(out, labels=None, pages=None, entries=None):
     D = Tesis(HERE + "/base_anteproyecto.docx", pages); D.labels = labels if labels is not None else type("X", (dict,), {"get": lambda s, k, d=None: "0.0"})()
