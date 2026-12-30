@@ -1,5 +1,6 @@
 """Generador del .docx de la tesis: marcado breve -> Word (estilos, ecuaciones OMML, índices, comentarios)."""
 import copy, io, re, zipfile
+import comparaciones
 from lxml import etree
 import docx
 from docx.enum.section import WD_SECTION
@@ -102,11 +103,12 @@ class Tesis:
     def ref(self, t):
         def f(x):
             k, n = x.group(1), x.group(2)
+            if k in "CO": return comparaciones.NUM[k, n]
             w = {"F": "Figura ", "T": "Tabla ", "E": "Ecuación ", "S": "sección "}[k]
             v = self.labels.get(k + n)
             if v is None: raise KeyError(k + n)
             return w + (f"({v})" if k == "E" else v)
-        return re.sub(r"\{([FTES]):(\w+)\}", f, t)
+        return re.sub(r"\{([FTESCO]):(\w+)\}", f, t)
     def runs(self, p, t, size=None):
         out = []
         for s in TOK.split(self.ref(t)):

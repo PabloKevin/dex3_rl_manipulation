@@ -476,6 +476,31 @@ def link_forces(env: "ManagerBasedRLEnv") -> torch.Tensor:
     return f
 
 
+def link_pad_forces(env: "ManagerBasedRLEnv", robot) -> torch.Tensor:
+    """[N, 9] what the trunk adds to each taxel (tactile_layout.TAXELS order): |force| x the pad-face weight of the
+    direction from the link to the trunk (a real pad cannot tell the bark from the fruit)."""
+    import scripts.tactile_layout as tl
+    from isaaclab.utils.math import quat_apply
+    from .contact_geometry import PAD_NORMAL_LOCAL, TACTILE_CUT_DEG_DEFAULT, TACTILE_FULL_DEG_DEFAULT, pad_face_weight
+    links = [t.link_name for t in tl.TAXELS]
+    cols = [LINKS.index(n) for n in links]
+    ids = [robot.data.body_names.index(n) for n in links]
+    nl = torch.tensor([PAD_NORMAL_LOCAL[n] for n in links], device=env.device, dtype=torch.float32)
+    nl = nl / nl.norm(dim=-1, keepdim=True)
+    q = robot.data.body_quat_w[:, ids]
+    nw = quat_apply(q.reshape(-1, 4), nl.expand(q.shape[0], -1, 3).reshape(-1, 3)).view(q.shape[0], -1, 3)
+    out = 0.0
+    for s in (SENSOR_LOW, SENSOR_TOP):
+        if s not in env.scene.keys():
+            continue
+        f = env.scene[s].data.force_matrix_w[:, 0, cols]     # on the trunk by the link: points link -> trunk
+        m = f.norm(dim=-1)
+        cos = (f * nw).sum(-1) / m.clamp(min=1e-6)
+        out = out + m * pad_face_weight(cos, getattr(env, "_tactile_full_deg", TACTILE_FULL_DEG_DEFAULT),
+                                        getattr(env, "_tactile_cut_deg", TACTILE_CUT_DEG_DEFAULT))
+    return out
+
+
 def trunk_distance(env: "ManagerBasedRLEnv", points_w: torch.Tensor) -> torch.Tensor:
     """[N, P] distance from world points [N, P, 3] to the trunk SURFACE
     (both capsules; negative = inside). For debugging / reports."""

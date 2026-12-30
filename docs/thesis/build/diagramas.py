@@ -26,13 +26,13 @@ def act():
     def dia(x, y): ax.add_patch(Polygon([[x - 2.4, y], [x, y + 3], [x + 2.4, y], [x, y - 3]], fc="white", ec="k", lw=1.2, zorder=3))
     def fin(x, y): ax.add_patch(Circle((x, y), 1.7, fc="white", ec="k", lw=1.2)); ax.add_patch(Circle((x, y), 1.0, fc="k"))
     ax.add_patch(Circle((4.5, 51), 1.4, fc="k"))
-    bx(10, 45, 21, 12, "cámara", "Localizar la\nmanzana", SE); bx(37, 45, 27, 12, "programado", "Elegir la dirección de\nllegada y ubicar el robot", PR); bx(71, 45, 25, 12, "política aprendida", "$\\bf{Aproximación}$", RL)
-    bx(71, 26, 25, 12, "programado con tacto", "$\\bf{Agarre}$", PR); bx(39, 26, 25, 12, "programado", "$\\bf{Desprendimiento}$\ngiro y tracción", PR); bx(4, 26, 21, 12, "programado", "Transporte y\ndepósito", PR)
+    bx(10, 45, 21, 12, "cámara", "Medir dónde está\nla manzana", SE); bx(37, 45, 27, 12, "programado", "Elegir la dirección de\nllegada y ubicar el robot", PR); bx(71, 45, 25, 12, "política aprendida", "$\\bf{Aproximación}$", RL)
+    bx(71, 26, 25, 12, "programado con tacto", "$\\bf{Agarre}$", PR); bx(39, 26, 25, 12, "programado", "$\\bf{Desprendimiento}$\ninclinación y tracción", PR); bx(4, 26, 21, 12, "programado", "Transporte y\ndepósito", PR)
     dia(32, 32); dia(32, 18.5); fin(14.5, 18.5); fin(64, 18.5)
     ar([(5.9, 51), (10, 51)]); ar([(31, 51), (37, 51)]); ar([(64, 51), (71, 51)]); ar([(83.5, 45), (83.5, 38)]); ar([(71, 32), (64, 32)]); ar([(39, 32), (34.4, 32)]); ar([(29.6, 32), (25, 32)])
     ar([(14.5, 26), (14.5, 20.2)]); ar([(32, 29), (32, 21.5)]); ar([(34.4, 18.5), (62.3, 18.5)])
     ax.plot([29.6, 27.5, 27.5, 20.5], [18.5, 18.5, 41.5, 41.5], color="k", lw=1.15, ls="--"); ax.annotate("", (20.5, 45), (20.5, 41.3), arrowprops=dict(arrowstyle="-|>", color="k", lw=1.15, shrinkA=0, shrinkB=0))
-    ax.text(33.2, 24.3, "[sin fruta en la mano]", fontsize=8, va="center"); ax.text(36, 20.2, "[cayó o ya se reintentó]", fontsize=8, va="center"); ax.text(28.4, 41.6, "[sigue colgada: un reintento]", fontsize=8, va="center"); ax.text(17, 18.5, "depositada", fontsize=8, va="center"); ax.text(66.5, 18.5, "no cosechada", fontsize=8, va="center")
+    ax.text(33.2, 24.3, "[sin fruta en la mano]", fontsize=8, va="center"); ax.text(36, 20.2, "[cayó o ya se reintentó]", fontsize=8, va="center"); ax.text(28.4, 41.6, "[la cámara la ve: un reintento]", fontsize=8, va="center"); ax.text(17, 18.5, "depositada", fontsize=8, va="center"); ax.text(66.5, 18.5, "no cosechada", fontsize=8, va="center")
     ax.add_patch(FancyBboxPatch((4, 4), 92, 8, boxstyle="round,pad=0,rounding_size=1.6", fc=UN[0], ec=UN[1], lw=1.3)); ax.text(50, 8, "«controlador de Unitree»  Equilibrio y marcha durante toda la tarea", ha="center", va="center", fontsize=9)
     f.savefig(f"{O}/act_cosecha.png", dpi=220, bbox_inches="tight", pad_inches=.03); plt.close(f)
 plt.rcParams.update({"font.family": ["Liberation Sans", "DejaVu Sans"], "font.size": 9, "mathtext.fontset": "custom", "mathtext.rm": "Liberation Sans", "mathtext.it": "Liberation Sans:italic", "mathtext.bf": "Liberation Sans:bold"})
@@ -81,7 +81,7 @@ def ejes(ax):
 th = np.linspace(0, 30, 200); F = .015 * th**2 - 1.155 * th + 26.09
 f, ax = plt.subplots(figsize=(5.6, 3.1)); ejes(ax)
 for mu, c, y in ((.35, "#f47230", 6.2), (.6, "#257de0", 1.6)): ax.plot(th, F / (3 * mu), color=c, lw=2, solid_capstyle="round"); ax.text(30.5, F[-1] / (3 * mu), f"µ = {mu:g}".replace(".", ","), va="center", fontsize=9)
-ax.axhline(24.33, color="#666", lw=1.2, ls="--"); ax.text(30, 24.9, "umbral de daño de referencia: 24,33 N", ha="right", va="bottom", fontsize=8.5, color="#444")
+[(ax.axhline(q, color="#666", lw=1.2, ls="--"), ax.text(30, q + .5, t, ha="right", va="bottom", fontsize=8.5, color="#444")) for q, t in ((24.33, "Red Fuji: 24,33 N"), (11.23, "Pink Lady: 11,23 N"))]
 ax.set_xlim(0, 30); ax.set_ylim(0, 28); ax.set_yticks([0, 10, 20]); ax.set_xlabel("Ángulo de flexión del pedúnculo (°)"); ax.set_ylabel("Fuerza mínima por dedo (N)")
 f.savefig(f"{O}/margen_fuerza.png", dpi=220, bbox_inches="tight"); plt.close(f)
 r = np.linspace(.4, 1.6, 400); e = .2

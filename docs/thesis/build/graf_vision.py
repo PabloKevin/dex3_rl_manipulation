@@ -34,8 +34,8 @@ f.savefig(f"{O}/oclusion_real.png", dpi=220, bbox_inches="tight", pad_inches=.03
 # línea de tiempo
 E = [("14/10", "Calibración táctil: la palma casi no registra fuerzas pequeñas", SE), ("16/10", "La cámara ve una parte reducida de la zona de entrenamiento", SE), ("17/10", "Aproximación entrenada solo con manzanas visibles", RL), ("19/10", "Política de postura, embarcada en el robot; barrido de cintura", RL),
      ("20/10", "Cosechas sucesivas y autónomas en la maqueta", FI), ("21/10", "Últimas pruebas físicas; agarre aprendido poco confiable", PR), ("13/11", "Aproximación v5 y mapa de llegada", RL), ("14/12", "Aproximación v6; cierre con sensores imperfectos", PR), ("18/12", "Marcha del robot incorporada al banco de pruebas", UN), ("22/12", "Tronco con contacto y manzanas colgantes", UN),
-     ("23/12", "Aproximación v6.5, con tronco virtual", RL), ("27/12", "Pedúnculo con contacto; banco vigente en Isaac Sim y MuJoCo", UN)]
-f, ax = plt.subplots(figsize=(7.1, 5.0)); n = len(E); ax.set_xlim(0, 100); ax.set_ylim(-1.6, n); ax.axis("off")
+     ("23/12", "Aproximación v6.5, con tronco virtual", RL), ("27/12", "Pedúnculo con contacto; banco repetido en MuJoCo", UN), ("29/12", "Solo información del robot; ley medida del pedúnculo", UN), ("29/12", "Inclinación, odometría y acomodamiento de la palma", PR)]
+f, ax = plt.subplots(figsize=(7.1, 5.6)); n = len(E); ax.set_xlim(0, 100); ax.set_ylim(-1.6, n); ax.axis("off")
 ax.add_patch(Rectangle((0, n - 6), 100, 6, fc="#fdf3ec", lw=0)); ax.add_patch(Rectangle((0, 0), 100, n - 6, fc="#eef5fd", lw=0)); ax.plot([20, 20], [.2, n - .2], c="#555", lw=1.6)
 ax.text(3, n - 3, "Pruebas en\nel robot", rotation=90, ha="center", va="center", fontsize=9, weight="bold"); ax.text(3, (n - 6) / 2, "Solo\nsimulación", rotation=90, ha="center", va="center", fontsize=9, weight="bold")
 for i, (q, t, c) in enumerate(E): y = n - .5 - i; ax.text(17.5, y, q, ha="right", va="center", fontsize=9); ax.plot(20, y, "o", c=c[1], ms=8); ax.add_patch(Rectangle((24, y - .36), 74, .72, fc=c[0], ec=c[1], lw=1.1)); ax.text(25.5, y, t, va="center", fontsize=8.8)

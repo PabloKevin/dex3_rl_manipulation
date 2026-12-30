@@ -495,6 +495,8 @@ def track_goal(
     P = pose_state(env)
     d, ang, fang, live = errors(env, pocket_local)
     v = env.scene["robot"].data.body_lin_vel_w[:, _bid(env, PALM)].norm(dim=-1)
+    if getattr(P, "palm_speed", None) is not None:   # (bench --robot_info) the palm's speed in the torso frame, from the encoders
+        v = P.palm_speed
     fin_ok = ~P.finger_on | (fang < math.radians(finger_tol_deg))
     stop_ok = live & (d < pos_tol) & (ang < math.radians(ang_tol_deg)) & fin_ok & (v < speed_tol)
     P.hold = torch.where(stop_ok & ~P.via, P.hold + env.step_dt, torch.zeros_like(P.hold))

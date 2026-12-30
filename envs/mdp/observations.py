@@ -263,6 +263,7 @@ def _sensed_tactile_forces(
     env: ManagerBasedRLEnv,
     sensor_cfg: SceneEntityCfg,
     all_apples: bool = False,
+    extra: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """What each real taxel would read: apple-filtered force magnitude on its
     link, times how much of that contact lands on the PAD, times the
@@ -313,6 +314,8 @@ def _sensed_tactile_forces(
         )  # [N, 9, 3], [N, 9]
         sensed = sensed + torch.norm(force, dim=-1) * pad_face_weight(cos_pad, full, cut)
 
+    if extra is not None:                    # other bodies on the pads (the trunk): [N, 9], already pad weighted
+        sensed = sensed + extra
     if not hasattr(env, "_tactile_gain"):
         env._tactile_gain = torch.ones(env.num_envs, sensed.shape[-1], device=env.device)
 

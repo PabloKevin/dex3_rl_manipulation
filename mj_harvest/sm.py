@@ -43,7 +43,7 @@ sys.path.insert(0, HERE)
 import mujoco  # noqa: E402
 
 import loco_np  # noqa: E402
-from replay import LEGS, Stem, apple_in_basket, build_model, qconj, qrot  # noqa: E402
+from replay import LEGS, Stem, apple_in_basket, build_model, qconj, qmul, qrot  # noqa: E402
 import peduncle as PEDM  # noqa: E402
 
 HC = json.load(open(os.path.join(REPO, "sim2real", "harvest_config.json")))
@@ -52,6 +52,12 @@ READY_Q = np.array([-0.15, -0.15, -0.15, 0.5, 0.0, 0.0, 0.0])
 VIA_Q = np.array(HC["home_ready_via"], float)
 DEP_Q = np.array(HC["deposit_start_q"], float)
 BASKET = HC["basket"]
+CAM_A = np.array([[0.006540266461485991, 0.7488958507804779, 0.662655438065965],       # CAMERA_D435I (torso_link -> camera)
+                  [-0.9999219788636268, -0.002154753281066041, 0.012304195371741364],
+                  [-0.010642419840478354, 0.6626842096519896, -0.7488233284145578]])
+CAM_T = np.array([0.045963094943757415, 0.032092549991621463, 0.42729155279866415])
+OCCLUDERS = [('right_elbow_link', 0.045), ('right_wrist_roll_link', 0.04), ('right_wrist_yaw_link', 0.04), ('right_hand_palm_link', 0.045)]
+FINGERTIPS = [('right_hand_index_1_link', (0.048, 0.0, 0.0)), ('right_hand_middle_1_link', (0.048, 0.0, 0.0)), ('right_hand_thumb_2_link', (0.0, 0.045, 0.0))]
 STAGE_ADV_D, STAGE_ADV_DEG, STAGE_ADV_S = 0.05, 30.0, 2.4
 WAYPOINT_TIMEOUT = 5.0
 GRASP_MAX_ERR = 0.05
@@ -113,8 +119,10 @@ def plan_from_dump(row):
     P = dict(skip=True, w_aim=float(row["scene"].get("waist_yaw", 0.0)), walk=None)
     st_goal = next((e for e in ev if e["kind"] == "goal" and e["name"].startswith("staging") and not e["name"].startswith("staging back")), None)
     ap_goal = next((e for e in ev if e["kind"] == "goal" and e["name"].startswith("apple")), None)
-    if st_goal is None or ap_goal is None:
+    if st_goal is None:
         return P
+    if ap_goal is None:                                     # Isaac's run ended before the apple goal (knocked off): it is aim itself
+        ap_goal = dict(st_goal, target=st_goal["aim"])
     tq = np.array(st_goal["torso_quat"])
     aim = np.array(st_goal["aim"])
     P.update(skip=False,
@@ -207,7 +215,11 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         n_orch = add_orchard(spec, sc)
         if verbose:
             print(f"  orchard: {n_orch} visual meshes", flush=True)
-    if PED or (getattr(cfg, "orchard", 0) and video):
+    if cfg.fixed_base:      # a really fixed base (Isaac's fix_root_link): no floating joint. Writing the pelvis back after each step gave 0/240
+        spec.delete(next(j for j in spec.joints if j.name == "floating_base_joint"))
+        pel = next(b for b in spec.bodies if b.name == "pelvis")
+        pel.pos, pel.quat = (np.array(sc["root_pos"]) - org).tolist(), list(sc["root_quat"])
+    if PED or cfg.fixed_base or (getattr(cfg, "orchard", 0) and video):
         m = spec.compile()
     d = mujoco.MjData(m)
     jn = [m.joint(i).name for i in range(m.njnt)]
@@ -221,10 +233,13 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
     leg_mask = np.array([n in LEGS for n in rob])
     leg_pick = [loco_np.LEGS.index(n) for n in np.array(rob)[leg_mask]]
     mujoco.mj_resetData(m, d)
-    rq = m.jnt_qposadr[m.joint("floating_base_joint").id]
-    rv = m.jnt_dofadr[m.joint("floating_base_joint").id]
-    d.qpos[rq:rq + 3] = np.array(sc["root_pos"]) - org
-    d.qpos[rq + 3:rq + 7] = sc["root_quat"]
+    root_q = np.concatenate([np.array(sc["root_pos"]) - org, sc["root_quat"]]).astype(float)      # pelvis pose and velocity: the state's
+    root_v = np.zeros(6)                                                                          # own (views), constants if fixed
+    if not cfg.fixed_base:
+        rq = m.jnt_qposadr[m.joint("floating_base_joint").id]
+        rv = m.jnt_dofadr[m.joint("floating_base_joint").id]
+        d.qpos[rq:rq + 7] = root_q
+        root_q, root_v = d.qpos[rq:rq + 7], d.qvel[rv:rv + 6]
     jp = np.array(sc["joint_pos"])
     d.qpos[qadr] = jp[i_of]
     for nm, val in (("j_kx", geo["a_k"]), ("j_ky", geo["b_k"])):
@@ -270,6 +285,8 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
     PP = {n: R["pocket_pose"][k] for k, n in enumerate(("thumb_1", "thumb_2", "index_0", "index_1", "middle_0", "middle_1"))}
     pad_body = {n: m.body(f"right_hand_{n}_link").id for n in WJ}
     apple_geom = m.geom("apple0_col").id
+    occl = [(m.body(n_).id, r_) for n_, r_ in OCCLUDERS if n_ != "right_hand_palm_link"]     # the palm is welded here
+    tips = [(m.body(n_).id, np.array(o_)) for n_, o_ in FINGERTIPS]
     hp = dict(sync_s=float(R["sync_s"]), over=float(R["sync_over"]), pre=float(R["sync_preload"]), rn=float(R["sync_r_noise"]),
               tipx=float(R["thumb_tip_extra"]), tip_r=float(R["thumb_tip_small_r"]), touch=float(R["wrap_touch_n"]),
               stall=float(R["wrap_stall"]), lag=float(R["wrap_max_lag"]), speed=float(R["close_speed"]))
@@ -296,6 +313,60 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
     def fruit_to_pocket():
         return float(np.linalg.norm(apple_pos() - pocket_now()[0]))
 
+    # ---- --robot_info: only what the robot has (camera sightings, encoders, IMU, leg odometry, pads)
+    RI = bool(cfg.robot_info)
+
+    def odo_err3():
+        return np.append(root_xy() - C["odo_xy"], 0.0) if not cfg.fixed_base else np.zeros(3)
+
+    def shift(p0, e0, odo):
+        """how far a remembered point moved in the WORLD: with the torso, or with the odometry's error only"""
+        return (odo_err3() - e0) if odo else frame(torso_b)[0] - p0
+
+    def cam_sees(a):
+        """the head camera sees this point: in the view, not behind the arm / hand (as the Isaac bench)"""
+        tp, tq = frame(torso_b)
+        cp = tp + qrot(tq, CAM_T)
+        x, y, z = CAM_A.T @ qrot(qconj(tq), a - cp)
+        if not 0.25 <= z <= 1.2:
+            return False
+        u, v, rp = 215.8 + 303.1 * x / z, 123.3 - 303.0 * y / z, 303.1 * 0.04 / z + 5.0
+        if u - rp < 0 or u + rp > 424 or v - rp < 0 or v + rp > 240:
+            return False
+        pts = [(d.xpos[b], r) for b, r in occl] + [(d.xpos[palm_b] + qrot(d.xquat[palm_b], PALM_OFF), 0.045)] + [(d.xpos[b] + qrot(d.xquat[b], o), 0.015) for b, o in tips]
+        dv = a - cp
+        Ln = np.linalg.norm(dv)
+        for p, r in pts:
+            s_ = (p - cp) @ dv / Ln
+            if 0 < s_ < Ln - 0.02 and np.linalg.norm(p - cp - s_ * dv / Ln) - r < 0.02:
+                return False
+        return True
+
+    def take_sight(force=False):
+        ok = stems[0].on and not stems[0].broken and cam_sees(apple_pos())
+        if ok or force:
+            C["sight"] = (apple_pos() + PL["bias"], frame(torso_b)[0], odo_err3())
+        return ok
+
+    def sight_now():
+        a, p0, e0 = C["sight"]
+        return a + shift(p0, e0, cfg.reach_odom)
+
+    def held_update():
+        qh = d.qpos[h_qadr]
+        k = list(WJ.values())
+        lag = float(np.clip((C["h_cmd"] - qh)[k] * H_DIR[k], 0.0, None).sum())
+        trav = float(np.mean((qh[k] - H_OPEN[k]) / (H_GOAL[k] - H_OPEN[k])))
+        C["lost_t"] = 0.0 if lag > (cfg.held_lag or hp["pre"]) and trav < cfg.held_travel else C.get("lost_t", 1e3) + dt
+
+    def in_hand():
+        return C.get("lost_t", 1e3) < 0.25 if RI else fruit_to_pocket() < LEAVE
+
+    def r_est():
+        if C.get("r_est") is None:
+            C["r_est"] = rad + float(rng.uniform(-hp["rn"], hp["rn"]))
+        return C["r_est"]
+
     def pad_forces():
         f = {n: 0.0 for n in WJ}
         for c in range(d.ncon):
@@ -311,10 +382,10 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         return f
 
     def root_xy():
-        return d.qpos[rq:rq + 2].copy()
+        return root_q[:2].copy()
 
     def base_yaw():
-        return yaw_of(d.qpos[rq + 3:rq + 7])
+        return yaw_of(root_q[3:7])
 
     def arm_qd():
         return float(np.abs(d.qvel[vadr[arm_r]]).max())
@@ -326,8 +397,8 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
              path=[], tries=1, fail=None, fail_state=None, outcome="", deposited=False, tw=None, det=None,
              walk=None, h_closed=None, sync=None, odo_xy=root_xy(), odo_stance=0, odo_anchor=None, start_xy=root_xy(),
              start_yaw=base_yaw(), hold_xy=root_xy(), ext_bias=cfg.ext_noise[0] * rng.standard_normal(2), apple_goal=None,
-             back=None, cv=[], fell=False, vcap_s=1.0, carry_ready=False, up_done=False, t_done=None, max_drift=0.0, info={})
-    rel = d.xpos[foot_b] - d.qpos[rq:rq + 3]
+             back=None, cv=[], fell=False, vcap_s=1.0, carry_ready=False, up_done=False, t_done=None, max_drift=0.0, seat_hold=None, info={})
+    rel = d.xpos[foot_b] - root_q[:3]
     C["odo_stance"] = int(np.argmin(rel[:, 2]))
     C["odo_anchor"] = C["odo_xy"] + rel[C["odo_stance"], :2]
 
@@ -378,7 +449,8 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         name, target, normal, finger, fon, via, adv = g
         tp, _ = frame(torso_b)
         C["G"] = dict(name=name, target=np.asarray(target, float), normal=np.asarray(normal, float), finger=np.asarray(finger, float),
-                      fon=float(bool(fon)), via=via, adv=adv, p0=tp)
+                      fon=float(bool(fon)), via=via, adv=adv, p0=tp, e0=odo_err3(),
+                      odo=bool(RI and (cfg.reach_odom or name == "basket")))
         C["t_leg"], C["hold_t"] = 0.0, 0.0
 
     def start_legs(goals):
@@ -390,7 +462,7 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         G = C["G"]
         pk, nrm, _ = pocket_now()
         tp, _ = frame(torso_b)
-        gt = G["target"] + (tp - G["p0"])                # the remembered goal moves with the body (belief_goal)
+        gt = G["target"] + shift(G["p0"], G["e0"], G["odo"])      # the remembered goal moves with the body (belief_goal)
         dd = float(np.linalg.norm(gt - pk))
         ang = math.acos(float(np.clip(nrm @ G["normal"], -1, 1)))
         return dd, ang, gt
@@ -441,7 +513,7 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         pocket = pp + qrot(pq, PALM_OFF + pocket_l)
         tp, tq = frame(torso_b)
         shp = d.xpos[sh_b].copy()
-        gt = G["target"] + (tp - G["p0"])
+        gt = G["target"] + shift(G["p0"], G["e0"], G["odo"])
         o = np.concatenate([d.qpos[obs_q_adr] - obs_default, d.qvel[obs_v_adr], qrot(qconj(tq), gt - pocket), qrot(qconj(tq), gt - shp),
                             qrot(qconj(pq), G["normal"]), qrot(qconj(pq), G["finger"]) * G["fon"], [G["fon"]], C["prev_raw"]])
         raw = pol(o[None])[0].astype(float)
@@ -533,9 +605,14 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
 
     def make_plan():
         tp, tq = frame(torso_b)
-        a = apple_pos() + PL["bias"]
+        if RI:
+            take_sight()                                  # not covered by the arm at READY: a fresher one, else HOME's
+            a = sight_now()
+        else:
+            a = apple_pos() + PL["bias"]
         nrm = qrot(tq, PL["n_torso"])
         stage = a + qrot(tq, PL["stage_off"])
+        stage = stage - cfg.stage_extra * nrm                 # farther back: the first leg swings past the fruit
         _, _, pq = pocket_now()
         fin = qrot(pq, np.array([1.0, 0.0, 0.0]))
         C["apple_goal"] = a.copy()
@@ -550,16 +627,109 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         note(f"MISS: {why}")
         C["h_cmd"] = H_OPEN.copy()
         C["sync"] = None
-        if then == "back" and C["back"] is not None:
+        if then == "back" and IK:
+            ik_start_return(cfg.move_speed)
+            go("fail_back")
+        elif then == "back" and C["back"] is not None:
             start_legs(C["back"])
             go("fail_back")
         else:
             start_chain([READY_Q], cfg.move_speed)
             go("fail_ready")
 
+    def start_arc():
+        """--pull_arc: the robot's planned, body-checked tilt (robot_moves_server: arc) -> False: no clear path"""
+        rod = r_est() + cfg.arc_stem
+        hq = d.qpos[h_qadr]
+        RM = robot_moves()
+        r = RM.ask(op="arc", q0=[float(v) for v in C["q_cmd"]], waist=[float(d.qpos[qadr[wr]]), 0.0, 0.0],
+                   hand=[float(hq[hand_names.index(f"right_hand_{n}_joint")]) for n in DEX3],
+                   up=[float(v) for v in qrot(qconj(frame(torso_b)[1]), UP)], rod=rod, beta=cfg.arc_beta,
+                   time_s=max(1.0, 1.875 * rod * math.radians(cfg.pull_arc) / cfg.pull_speed),
+                   degs=[cfg.pull_arc * f for f in (1.0, 0.8, 0.6)], yaws=[0.0, 30.0, -30.0, 60.0, -60.0])
+        C["info"].update(arc_deg=r["deg"], arc_yaw=r["yaw"])
+        if not r["ok"]:
+            note(f"TILT not possible: {r['why']}")
+            return False
+        C["det"] = dict(traj=np.array(r["traj"]), dt=RM.dt)
+        return True
+
+    def arc_step(t):
+        D = C["det"]
+        k = int(t / D["dt"])
+        C["q_cmd"] = D["traj"][min(k, len(D["traj"]) - 1)].copy()
+        return k >= len(D["traj"]) + int(0.3 / D["dt"])
+
+    # ---- --control ik: the ORIGINAL reach (g1_fruits_picker's plan, one joint path; no correction on the way)
+    IK = cfg.control == "ik"
+
+    def picker_frame(p):
+        tp, tq = frame(torso_b)
+        v = rotz(qrot(qconj(tq), p - tp), float(d.qpos[qadr[wr]]))
+        return [float(v[0]), float(v[1]), float(v[2]) + 0.044 - 0.054]
+
+    def ik_neighbours():
+        return [picker_frame(d.xpos[b] + PL["bias"]) for k, b in enumerate(abody) if k and stems[k].on and cam_sees(d.xpos[b])]
+
+    def ik_aim():
+        res = robot_moves().ask(op="grasp_plan", target=picker_frame(sight_now()), neighbours=ik_neighbours(), radius=r_est(),
+                                attempts=7, standoff=0.09)
+        if not res["ok"]:
+            C["fail"], C["fail_state"] = "skipped: no IK plan", "start"
+            C["knocked"] = True                             # (no retry)
+            go("done")
+            return False
+        C["ik"], C["ik_seen"], C["ik_re"] = res["cands"][0], picker_frame(sight_now()), False
+        start_waist(float(C["ik"]["waist"]))
+        return True
+
+    def ik_refine():
+        c = C["ik"]
+        psi = float(c["waist"])
+        if not take_sight():
+            return None
+        now, pred = rotz(np.array(picker_frame(sight_now())), -psi), rotz(np.array(C["ik_seen"]), -psi)
+        mv = float(np.linalg.norm(now - pred))
+        C["info"]["ik_moved_cm"] = round(100 * mv, 1)
+        if mv > 0.05:
+            return "the target moved"
+        if abs(math.atan2(C["ik_seen"][1], C["ik_seen"][0])) + math.radians(2.0) < abs(math.atan2(now[1], now[0])):
+            return None
+        res = robot_moves().ask(op="grasp_refine", target=[float(v) for v in now], radius=r_est(), waist=psi, el=c["el"], az=c["az"],
+                                neighbours=[[float(v) for v in rotz(np.array(p), -psi)] for p in ik_neighbours()], standoff=0.09)
+        if not res["ok"]:
+            return res["why"]
+        C["ik"] = dict(c, **res["cand"])
+        return None
+
+    def ik_start_approach():
+        qs = [np.array(q, float) for q in C["ik"]["wps"]]
+        start_chain(qs[:1], cfg.move_speed)
+        C["chain"] += [(a, b, move_time(a, b, cfg.ik_vmax, 0.25)) for a, b in zip(qs[:-1], qs[1:])]
+        C["ik_back"], C["ik_done"] = qs[::-1] + [READY_Q.copy()], None
+        C["apple_goal"] = sight_now()
+        C["ik_ref"] = (frame(torso_b)[0], odo_err3())
+
+    def ik_approach_step():
+        if C["ik_done"] is None:
+            if chain_step():
+                C["ik_done"] = sim_t
+            return None
+        g = C["chain"][-1][1]
+        e_ = g - d.qpos[qadr[arm_r]]
+        C["q_cmd"] = g + np.clip(C["q_cmd"] - g + cfg.ik_gc_gain * e_, -0.2, 0.2)
+        return "reached" if float(np.abs(e_).max()) < 0.02 or sim_t - C["ik_done"] >= 1.0 else None
+
+    def ik_start_return(speed):
+        rev = C.get("ik_back") or [READY_Q.copy()]
+        k = min(range(len(rev)), key=lambda j: float(np.abs(rev[j] - C["q_cmd"]).max()))
+        start_chain(rev[k + 1:] if k + 1 < len(rev) else rev[-1:], speed)
+
     def can_retry():
         s0 = stems[0]
-        return (cfg.retry and C["tries"] < 2 and not s0.broken and s0.on and (cfg.max_s - sim_t) >= cfg.retry_min_left_s
+        if C.get("knocked"):
+            return False
+        return (cfg.retry and C["tries"] < 2 and (take_sight() if RI else not s0.broken and s0.on) and (cfg.max_s - sim_t) >= cfg.retry_min_left_s
                 and C["fail_state"] in ("approach", "pregrasp", "grasp", "rtwist", "fail_back"))
 
     def tucked():
@@ -576,6 +746,14 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         cam = mujoco.MjvCamera()
         cam.lookat[:] = [0.45, -0.15, 0.9]
         cam.distance, cam.azimuth, cam.elevation = 2.5, 41.5, -17
+    if RI and not PL["skip"]:
+        take_sight(force=True)
+        PL["apple_off"] = np.zeros(3)                       # the goal is the sighting itself (the dump's has the sway in it)
+    if cfg.odom_noise > 0:
+        if True:
+            nz_rng = np.random.default_rng((int(row["seed"]), env_i, 4242))
+            nz_sg = cfg.odom_noise / 100.0 / 1.548 * math.exp(0.7 * nz_rng.normal())
+    nz = np.zeros((2, 2))
     if PL["skip"]:
         C["fail"], C["fail_state"] = "skipped (Isaac's plan: out of reach / no aim)", "start"
         go("done")
@@ -586,21 +764,42 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         C["t"] += dt
         t = C["t"]
         # odometry (stance foot anchor)
-        rel = d.xpos[foot_b] - d.qpos[rq:rq + 3]
+        rel = d.xpos[foot_b] - root_q[:3]
         z = rel[:, 2]
         cand = int(np.argmin(z))
         if cand != C["odo_stance"] and (z[C["odo_stance"]] - z[cand]) > 0.01:
-            C["odo_anchor"] = C["odo_xy"] + rel[cand, :2]
+            C["odo_anchor"] = C["odo_anchor"] - rel[C["odo_stance"], :2] + rel[cand, :2]
             C["odo_stance"] = cand
         C["odo_xy"] = C["odo_anchor"] - rel[C["odo_stance"], :2]
-        held = C["fail"] is None and fruit_to_pocket() < LEAVE
+        if st in ("ready", "approach") and C["sync"] is None and C["fail"] is None:
+            for n_, v_ in (("thumb_1", cfg.reach_thumb), ("index_1", cfg.reach_fingers), ("middle_1", cfg.reach_fingers)):
+                if v_ is not None:
+                    C["h_cmd"][WJ[n_]] += float(np.clip(v_ - C["h_cmd"][WJ[n_]], -1.5 * dt, 1.5 * dt))
+        if RI and cfg.odom_noise > 0:                       # as the Isaac bench's --odom_noise
+            nz[0] += -nz[0] * dt / 2.0 + nz_rng.normal(size=2) * nz_sg * math.sqrt(dt)
+            nz[1] += (nz[0] - nz[1]) * dt / 0.2
+            C["odo_xy"] = C["odo_xy"] + nz[1]
+        held_update()
+        held = C["fail"] is None and in_hand()
+        if stems[0].s_ratio is not None and stems[0].broken and st in ("start", "walk", "ready", "approach", "pregrasp") \
+                and not C.get("knocked"):                    # off the tree before the close: a miss, no retry
+            C["knocked"], C["fail"], C["fail_state"] = True, "knocked off the tree in the approach", st
+            C["info"].update(knock_theta=round(stems[0].theta_break, 1), knock_N=round(stems[0].pull_break, 1))
+            go("done")
+            st = "done"
+            t = 0.0
         # ---- the state machine
         if st == "start":
             if t >= 0.5:
-                if PL["walk"] is not None:
+                if IK:
+                    if not ik_aim():
+                        continue
+                    start_chain([READY_Q], cfg.move_speed)
+                    go("ready")
+                elif PL["walk"] is not None:
                     yaw0 = base_yaw()
                     dx, dy = PL["walk"]
-                    C["walk"] = dict(goal=root_xy() + np.array([math.cos(yaw0) * dx - math.sin(yaw0) * dy, math.sin(yaw0) * dx + math.cos(yaw0) * dy]),
+                    C["walk"] = dict(goal=(C["odo_xy"] if RI else root_xy()) + np.array([math.cos(yaw0) * dx - math.sin(yaw0) * dy, math.sin(yaw0) * dx + math.cos(yaw0) * dy]),
                                      v=np.zeros(2), t_in=None, t0=sim_t)
                     note(f"WALK {dx * 100:+.0f} / {dy * 100:+.0f} cm")
                     go("walk")
@@ -619,26 +818,48 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         elif st == "ready":
             done_c = chain_step()
             done_w = waist_step()
-            if done_c and done_w:
+            if done_c and done_w and IK:
+                why = ik_refine()
+                C["path"] = []
+                if why:
+                    C["ik_back"] = None
+                    fail(f"IK re-detect: {why}", then="ready")
+                else:
+                    ik_start_approach()
+                    go("approach")
+            elif done_c and done_w:
                 start_legs(make_plan())
                 C["path"] = []
                 go("approach")
         elif st == "approach":
-            policy_step(1.0)
+            if IK:
+                ev = ik_approach_step()
+            else:
+                policy_step(1.0)
+                ev = legs_step()
             C["path"].append((C["q_cmd"].copy(), pocket_now()[0]))
-            ev = legs_step()
-            if ev is not None:
-                err = float(np.linalg.norm(pocket_now()[0] - C["apple_goal"]))
-                C["info"].setdefault("reach_err_cm", round(err * 100, 2))
+            if ev is not None and IK:
+                err = float(np.linalg.norm(pocket_now()[0] - C["apple_goal"] - shift(*C["ik_ref"], cfg.reach_odom)))
+                C["info"].setdefault("reach_err_belief_cm", round(err * 100, 2))
+                C["info"].setdefault("reach_err_cm", round(float(np.linalg.norm(pocket_now()[0] - C["apple_goal"])) * 100, 2))
+                C["h_cmd"] = H_CUP.copy()
+                go("pregrasp")
+            elif ev is not None:
+                err = goal_errors()[0] if RI else float(np.linalg.norm(pocket_now()[0] - C["apple_goal"]))
+                C["info"].setdefault("reach_err_belief_cm", round(err * 100, 2))
+                C["info"].setdefault("reach_err_cm", round(float(np.linalg.norm(pocket_now()[0] - C["apple_goal"])) * 100, 2))
                 if err > GRASP_MAX_ERR:
                     fail(f"the hand ended {err * 100:.1f} cm from the apple goal ({ev})")
                 else:
                     C["h_cmd"] = H_CUP.copy()
                     go("pregrasp")
         elif st == "pregrasp":
-            if t >= 1.0:
+            if t >= 1.0 and cfg.seat_in > 0 and C.get("seat_try") != C["tries"]:
+                C["seat_try"], C["seat"] = C["tries"], 0.0
+                go("seat")
+            elif t >= 1.0:
                 h0 = C["h_cmd"].copy()
-                r_hat = rad + rng.uniform(-hp["rn"], hp["rn"])
+                r_hat = r_est() if RI else rad + rng.uniform(-hp["rn"], hp["rn"])
                 q1 = h0.copy()
                 x = (r_hat - 0.040) * 1000.0
                 for n, (a2, a1, a0) in PP.items():
@@ -647,6 +868,29 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                 q1[WJ["thumb_2"]] += tip_x * H_DIR[WJ["thumb_2"]]
                 C["sync"] = dict(q0=h0, q1=q1, t=0.0, jd={n: False for n in WJ}, qt={n: 0.0 for n in WJ}, tip_x=tip_x, conv=0.0)
                 go("grasp")
+        elif st == "seat":                                       # --seat_in: the palm advances until its pads read
+            R_ = d.xmat[palm_b].reshape(3, 3)
+            fp = 0.0
+            for c in range(d.ncon):
+                con = d.contact[c]
+                if apple_geom in (con.geom1, con.geom2) and m.geom_bodyid[con.geom2 if con.geom1 == apple_geom else con.geom1] == palm_b:
+                    mujoco.mj_contactForce(m, d, c, cf6)
+                    fp += abs(cf6[0])
+            if fp > 0.5 or C["seat"] >= cfg.seat_in:
+                if C["seat_hold"] is None:
+                    C["seat_hold"] = t
+                    C["info"].update(seat_cm=round(C["seat"] * 100, 1), seat_read=int(fp > 0.5))
+                if t - C["seat_hold"] >= 0.2:
+                    C["seat_hold"] = None
+                    go("pregrasp")
+                    C["t"] = 1.0
+            else:
+                jp, jr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
+                mujoco.mj_jacBody(m, d, jp, jr, palm_b)
+                J = np.vstack([jp[:, vadr[arm_r]], jr[:, vadr[arm_r]]])
+                step_ = 0.05 * dt
+                C["q_cmd"] = C["q_cmd"] + J.T @ np.linalg.solve(J @ J.T + 1e-4 * np.eye(6), np.concatenate([R_[:, 1] * step_, np.zeros(3)]))
+                C["seat"] += step_
         elif st == "grasp":
             S = C["sync"]
             if S is not None and all(S["jd"].values()) and S["conv"] >= 0.5 or t >= 4.0:
@@ -655,11 +899,20 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                                  close_off_cm=round(fruit_to_pocket() * 100, 1))
                 note(f"close end {t:.2f}s: fingers on {S['jd']}, pads {dict((k, round(v, 1)) for k, v in pf.items())}, "
                      f"fruit-pocket {fruit_to_pocket() * 100:.1f} cm")
-                if fruit_to_pocket() > LEAVE:
+                if not in_hand():
                     fail("nothing between the fingers after the close")
                 else:
                     if PL.get("weaken"):
                         stems[0].f_break, stems[0].m_bend_break = PL["weaken"]
+                    if cfg.pull_straight:
+                        start_detach()
+                        go("detach")
+                        continue
+                    if cfg.pull_arc > 0:
+                        if not start_arc():
+                            start_detach()
+                        go("detach")
+                        continue
                     try:
                         RM = robot_moves()
                         hq = d.qpos[h_qadr]
@@ -692,29 +945,37 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                 C["q_cmd"] = W["out"][-1].copy()
             else:
                 C["q_cmd"] = W["back"][min(int((t - T2) / W["dt"]), n_back - 1)].copy()
-            if fruit_to_pocket() > LEAVE:
+            if not RI and fruit_to_pocket() > LEAVE:
                 fail("the apple slipped out during the twist")
             elif t >= T2 + n_back * W["dt"] + 0.1:
                 C["q_cmd"] = W["q0"].copy()
                 start_detach()
                 go("detach")
         elif st == "detach":
-            q0, q1, Tm = C["det"]
-            C["q_cmd"] = q0 + (q1 - q0) * smooth(t / Tm)
-            if t >= Tm:
-                broke = stems[0].broken
+            if isinstance(C["det"], dict):
+                over = arc_step(t)
+            else:
+                q0, q1, Tm = C["det"]
+                C["q_cmd"] = q0 + (q1 - q0) * smooth(t / Tm)
+                over = t >= Tm
+            if over:
+                broke = stems[0].broken or RI                   # no peduncle sensor: held after the pull = picked
                 if not broke and held:
                     fail("the stem held: the hand lets go")
                 elif not held:
                     fail("the apple slipped out during the detach")
                 else:
-                    start_legs(C["back"])
+                    if IK:
+                        ik_start_return(cfg.carry_speed)
+                    else:
+                        start_legs(C["back"])
                     go("return")
         elif st == "return":
-            policy_step(cfg.carry_vscale)
+            if not IK:
+                policy_step(cfg.carry_vscale)
             if not held:
                 fail("dropped on the way to the basket (return)", then="ready")
-            elif legs_step() is not None:
+            elif (chain_step() or None if IK else legs_step()) is not None:
                 go("check")
         elif st == "check":
             brake()
@@ -795,17 +1056,33 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                 note("IN THE BASKET" if C["deposited"] else "missed the basket")
                 go("done")
         elif st == "fail_back":
-            policy_step(1.0)
-            if legs_step() is not None:
+            if not IK:
+                policy_step(1.0)
+            if (chain_step() or None if IK else legs_step()) is not None:
                 start_chain([READY_Q], cfg.move_speed)
                 go("fail_ready")
         elif st == "fail_ready":
             if chain_step():
+                if RI and not C.get("home_look") and C["tries"] < 2 and not C.get("knocked"):
+                    C["home_look"] = True                   # as Isaac's: HOME first, then the camera decides
+                    start_chain([VIA_Q, HOME_Q], cfg.move_speed)
+                    continue
+                C["home_look"] = False
                 if can_retry():
                     C["tries"] += 1
+                    C["r_est"] = None
                     note(f"RETRY {C['tries']}")
                     C["fail"], C["fail_state"] = None, None
                     C["h_cmd"] = tgt[hand_r].copy()
+                    if IK:
+                        if ik_aim():
+                            start_chain([READY_Q], cfg.move_speed)
+                            go("ready")
+                        continue
+                    if RI:
+                        start_chain([READY_Q], cfg.move_speed)
+                        go("ready")
+                        continue
                     start_legs(make_plan())
                     C["path"] = []
                     go("approach")
@@ -847,6 +1124,12 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                         h_new[kk] = h_cmd[kk] + stp * H_DIR[kk]
             if all(S["jd"].values()):
                 mv = 0.0
+                if cfg.hold_follow > 0 and S["conv"] > 0.3:      # a finger that presses on nothing closes on (as Isaac's)
+                    for b_, t_ in (("index_0", "index_1"), ("middle_0", "middle_1")):
+                        if sum(max(0.0, (h_cmd[WJ[n]] - qh[WJ[n]]) * H_DIR[WJ[n]]) for n in (b_, t_)) < cfg.hold_follow * hp["pre"]:
+                            for n in (b_, t_):
+                                if (h_cmd[WJ[n]] - H_GOAL[WJ[n]]) * H_DIR[WJ[n]] < 0:
+                                    S["qt"][n] += cfg.hold_follow_speed * dt * H_DIR[WJ[n]]
                 for n, kk in WJ.items():
                     tg = S["qt"][n] + (hp["pre"] + (S["tip_x"] if n == "thumb_2" else 0.0)) * H_DIR[kk]
                     dlt = float(np.clip(tg - h_cmd[kk], -stp, stp))
@@ -865,14 +1148,14 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         if C["st"] == "walk" and C["walk"] is not None:
             W = C["walk"]
             yaw = base_yaw()
-            e_w = W["goal"] - root_xy()
+            e_w = W["goal"] - (C["odo_xy"] if RI else root_xy())
             e2 = np.array([math.cos(yaw) * e_w[0] + math.sin(yaw) * e_w[1], -math.sin(yaw) * e_w[0] + math.cos(yaw) * e_w[1]])
             en = float(np.linalg.norm(e2))
             vd = e2 * 1.5
             if np.linalg.norm(vd) < cfg.walk_vmin:
                 vd = e2 / max(en, 1e-6) * cfg.walk_vmin
             vd = np.clip(vd, -np.array(cfg.walk_v), np.array(cfg.walk_v))
-            spd = float(np.linalg.norm(d.qvel[rv:rv + 2]))
+            spd = float(np.linalg.norm(root_v[:2]))
             if en <= 0.06:
                 vd = np.zeros(2)
                 W["t_in"] = W["t_in"] if W["t_in"] is not None else sim_t
@@ -903,8 +1186,9 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
         tgt[arm_r] = C["q_cmd"]
         tgt[hand_r] = C["h_cmd"]
         tgt[wr] = C["w_cmd"]
-        lt = L.step(d.qpos[rq + 3:rq + 7][None], d.qvel[rv + 3:rv + 6][None], d.qpos[qadr][None], d.qvel[vadr][None], tgt[None])
-        tgt[leg_mask] = lt[0][leg_pick]
+        lt = L.step(root_q[3:7][None], root_v[3:6][None], d.qpos[qadr][None], d.qvel[vadr][None], tgt[None])
+        if not cfg.fixed_base:
+            tgt[leg_mask] = lt[0][leg_pick]
         d.ctrl[acts] = tgt
         p_before = pocket_now()[0]
         for _ in range(nsub):
@@ -930,20 +1214,32 @@ def run_tree(row, rec_path, cfg, video=None, verbose=False):
                 ped.place(stems, abody, rad)
             mujoco.mj_step(m, d)
         sim_t += dt
+        if os.environ.get("REACH_DBG") and C["st"] == "approach" and int(round(sim_t / dt)) % 10 == 0:
+            pf_ = pad_forces()
+            print(f"   rdbg {sim_t:5.2f} {C['G']['name']} tleg {C['t_leg']:.1f} err {goal_errors()[0] * 100:.1f} cm ang {math.degrees(goal_errors()[1]):.0f} v {palm_v[0]:.2f} f2p "
+                  f"{fruit_to_pocket() * 100:.1f} theta {stems[0].theta:.0f} pads { {k: round(float(v), 1) for k, v in pf_.items() if v > 0} } fruit in palm "
+                  f"{np.round(100 * qrot(qconj(pocket_now()[2]), apple_pos() - pocket_now()[0]), 1).tolist()} goal in palm "
+                  f"{np.round(100 * qrot(qconj(pocket_now()[2]), goal_errors()[2] - pocket_now()[0]), 1).tolist()} hand {np.round(d.qpos[h_qadr], 1).tolist()} "
+                  f"con {sorted({m.body(m.geom_bodyid[d.contact[c].geom1 + d.contact[c].geom2 - apple_geom]).name for c in range(d.ncon) if apple_geom in (d.contact[c].geom1, d.contact[c].geom2)})}", flush=True)
+        if os.environ.get("ARC_DBG") and C["st"] in ("detach", "return") and int(round(sim_t / dt)) % 10 == 0:
+            cb = sorted({(m.body(m.geom_bodyid[d.contact[c].geom1]).name, m.body(m.geom_bodyid[d.contact[c].geom2]).name) for c in range(d.ncon)
+                         if not {"world"} & {m.body(m.geom_bodyid[d.contact[c].geom1]).name, m.body(m.geom_bodyid[d.contact[c].geom2]).name}})
+            print(f"   dbg {sim_t:5.2f} {C['st']} lag {np.round(C['q_cmd'] - d.qpos[qadr[arm_r]], 2).tolist()} q {np.round(d.qpos[qadr[arm_r]], 2).tolist()} "
+                  f"root {np.round(root_xy() - C['start_xy'], 3).tolist()} con {[c for c in cb if 'apple' not in c[0] + c[1]]}", flush=True)
         if verbose and int(round(sim_t / dt)) % 50 == 0:
-            print(f"    t {sim_t:5.1f} {C['st']:10s} root {np.round(root_xy() - C['start_xy'], 3).tolist()} z {d.qpos[rq + 2]:.2f} "
+            print(f"    t {sim_t:5.1f} {C['st']:10s} root {np.round(root_xy() - C['start_xy'], 3).tolist()} z {root_q[2]:.2f} "
                   f"yaw {math.degrees(base_yaw() - C['start_yaw']):+.0f} apple {np.round(apple_pos(), 2).tolist()} "
                   f"f2p {fruit_to_pocket() * 100:.0f}cm cmd {np.round(L.cmd[0, :3], 2).tolist()}", flush=True)
         palm_v[0] = float(np.linalg.norm(pocket_now()[0] - p_before)) / dt
         if C["st"] in ("return", "check", "to_dep", "deposit", "carry_up", "settle"):
             C["cv"].append(palm_v[0])
         C["max_drift"] = max(C["max_drift"], float(np.linalg.norm(root_xy() - C["start_xy"])))
-        if d.qpos[rq + 2] < 0.55:
+        if root_q[2] < 0.55:
             C["fell"] = True
             C["fail"] = C["fail"] or "the robot fell"
             break
         if renderer is not None and int(round(sim_t / dt)) % 2 == 0:
-            cam.lookat[:] = 0.9 * cam.lookat + 0.1 * (d.qpos[rq:rq + 3] + np.array([0.25, -0.15, 0.15]))
+            cam.lookat[:] = 0.9 * cam.lookat + 0.1 * (root_q[:3] + np.array([0.25, -0.15, 0.15]))
             renderer.update_scene(d, cam)
             scn = renderer.scene
             for s_, b_ in zip(stems, abody):
@@ -1061,7 +1357,31 @@ def main():
     p.add_argument("--carry_vcap", type=float, default=0.0)
     p.add_argument("--carry_leg_timeout", type=float, default=1.0)
     p.add_argument("--ped_collide", type=int, default=0, help="1: collidable peduncles (peduncle.py, as Isaac's)")
+    p.add_argument("--robot_info", type=int, default=0, help="1: nothing the real robot lacks (as play_harvest_robot.py)")
+    p.add_argument("--reach_odom", type=int, default=0)
+    p.add_argument("--odom_noise", type=float, default=0.0, help="cm, as play_harvest_robot.py")
+    p.add_argument("--held_lag", type=float, default=0.0, help="0: the dump's sync_preload")
+    p.add_argument("--held_travel", type=float, default=0.85)
+    p.add_argument("--pull_arc", type=float, default=0.0)
+    p.add_argument("--arc_stem", type=float, default=0.023)
+    p.add_argument("--arc_beta", type=float, default=30.0)
+    p.add_argument("--control", choices=["hybrid", "ik"], default="hybrid", help="ik: the original reach, planned here from the same sighting")
+    p.add_argument("--ik_vmax", type=float, default=0.5)
+    p.add_argument("--ik_gc_gain", type=float, default=0.05)
+    p.add_argument("--stage_extra", type=float, default=0.0, help="m: the staging point this much farther back along the approach")
+    p.add_argument("--reach_thumb", type=float, default=None, help="rad: thumb_1 during the reach (0.15 = the cup, 0.6 = open)")
+    p.add_argument("--reach_fingers", type=float, default=None, help="rad: index_1 / middle_1 during the reach (1.4 = the cup, 0 = open)")
+    p.add_argument("--seat_in", type=float, default=0.0, help="m, as play_harvest_robot.py")
+    p.add_argument("--hold_follow", type=float, default=0.0, help="as play_harvest_robot.py")
+    p.add_argument("--hold_follow_speed", type=float, default=0.5)
+    p.add_argument("--pull_straight", type=int, default=0)
+    p.add_argument("--fixed_base", type=int, default=0)
     a = p.parse_args()
+    if a.control == "ik":
+        assert a.robot_info
+        os.environ.update(APPLE_PICKER_PALM_CONTACT_X_M="0.073", APPLE_PICKER_PALM_SURFACE_M="0.017")   # as bench_ped.sh ik
+    if a.robot_info:
+        a.ext_hold = 0.0                                     # the outside camera is not on the robot
     cfg = Cfg()
     for k, v in vars(a).items():
         setattr(cfg, k, v)

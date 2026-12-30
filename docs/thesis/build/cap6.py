@@ -19,7 +19,8 @@ def recomendaciones(D):
          "Medir la fuerza y la fricción entre los dedos de la Dex3-1 y la fruta, para elegir el modelo de contacto que mejor las reproduce.",
          "Calibrar en el robot la detección de contacto por torque e incorporar una vigilancia propia para la mano.",
          "Comparar, con el mismo banco de pruebas, políticas entrenadas con algoritmos distintos de PPO.",
-         "Evaluar el sistema con pedúnculos de 15 a 25 N, sin debilitarlos al sujetar la fruta, y determinar qué fuerza de agarre requieren.",
+         "Medir la fuerza de separación del pedúnculo en las variedades de interés y ajustar con ella la inclinación previa a la tracción.",
+         "Probar en el robot la odometría de las piernas y el criterio que indica si la fruta está en la mano, sobre los que se apoya el sistema final.",
          "Repetir el entrenamiento con varias semillas, para conocer cuánto varía el resultado.",
          "Medir nuevamente la fruta desde otra posición antes del segundo intento, ya que repetirlo sin información nueva recuperó pocas cosechas.",
          "Confirmar con árboles nuevos que conviene ubicar la manzana a unos 45 cm del hombro e incorporar ese criterio al traslado."])

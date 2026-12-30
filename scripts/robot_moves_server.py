@@ -83,15 +83,110 @@ def twist(q0, waist, hand):
     return dict(deg=d, pts=[list(map(float, p)) for p in pts], why="ok", worst=c["worst"])
 
 
+def arc_path(q0, w3, up, yaw, deg, rod, beta, steps=6, rot_tol=35.0):
+    """The TILT (Li et al. 2016): the pocket on a circle of radius rod around the peduncle's estimated top, back (turned
+    yaw deg about the vertical) and up, from beta by deg. The hand's orientation is only loosely kept (rot_tol).
+    -> ([q per step], "ok") or (None, why). Same solver and limits rule as twist_plan."""
+    margin = float(HCFG["twist"].get("margin_rad", 0.08))
+    lo, hi = np.minimum(me.lo + margin, q0), np.maximum(me.hi - margin, q0)
+
+    def pose(q):
+        fr = me.kin.frames(w3, q)
+        return TH.AP.hand_frame(fr)[0], fr.palm_R
+    p0, R0 = pose(q0)
+    b = -np.asarray(me.kin.frames(w3, q0).palm_normal, float)
+    b = b - (b @ up) * up
+    if np.linalg.norm(b) < 0.2:
+        return None, "the palm looks up or down"
+    b /= np.linalg.norm(b)
+    c, s = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
+    b = c * b + s * np.cross(up, b)
+    W = np.diag([1.0, 1.0, 1.0, 0.05, 0.05, 0.05])               # position first
+    q, out, b0 = q0.copy(), [], np.radians(beta)
+    for k in range(1, steps + 1):
+        a = b0 + np.radians(deg) * k / steps
+        pt = p0 + rod * ((np.sin(a) - np.sin(b0)) * b + (np.cos(b0) - np.cos(a)) * up)
+        for _ in range(30):
+            p, Rq = pose(q)
+            if np.linalg.norm(pt - p) < 1.5e-3 and _ > 2:
+                break
+            e = W @ np.concatenate([pt - p, me._rotvec(R0 @ Rq.T)])
+            J = np.zeros((6, 7))
+            for j in range(7):
+                dq = np.zeros(7)
+                dq[j] = 1e-4
+                pj, Rj = pose(q + dq)
+                J[:3, j], J[3:, j] = (pj - p) / 1e-4, me._rotvec(Rj @ Rq.T) / 1e-4
+            J = W @ J
+            q = np.clip(q + J.T @ np.linalg.solve(J @ J.T + 2e-4 * np.eye(6), e), lo, hi)
+        p, Rq = pose(q)
+        if np.linalg.norm(p - pt) > 0.008:
+            return None, f"yaw {yaw:+.0f}: out of the joint limits at {deg * k / steps:.0f} deg"
+        if np.linalg.norm(me._rotvec(R0 @ Rq.T)) > np.radians(rot_tol):
+            return None, f"yaw {yaw:+.0f}: the hand would turn too much at {deg * k / steps:.0f} deg"
+        out.append(q.copy())
+    return out, "ok"
+
+
+def arc(q0, waist, hand, up, rod, beta, degs, yaws, time_s):
+    """the largest tilt with a direction whose joint path is clear of the body -> the timed joint path"""
+    q0, w3, whys = np.asarray(q0, float), np.asarray(waist, float), []
+    up = np.asarray(up, float)
+    up = np.array([np.cos(w3[0]) * up[0] - np.sin(w3[0]) * up[1], np.sin(w3[0]) * up[0] + np.cos(w3[0]) * up[1], up[2]])   # torso -> pelvis
+    up /= np.linalg.norm(up)
+    for deg in degs:
+        best = None
+        for yaw in yaws:
+            pts, why = arc_path(q0, w3, up, float(yaw), float(deg), float(rod), float(beta))
+            if pts is None:
+                whys.append(why)
+                continue
+            traj = T.joint_path_traj([q0] + pts, 1.0, min_s=float(time_s) * float(deg) / float(degs[0]))
+            c = check(traj, waist, hand)
+            if not c["ok"]:
+                whys.append(f"yaw {yaw:+.0f}: hits the body ({c['worst'] * 100:+.1f} cm)")
+                continue
+            move = float(np.abs(np.asarray(pts) - q0).max())
+            if best is None or move < best[0]:
+                best = (move, yaw, traj, c["worst"])
+        if best is not None:
+            return dict(ok=True, deg=float(deg), yaw=float(best[1]), traj=[list(map(float, q)) for q in best[2]], worst=best[3], why="ok")
+    return dict(ok=False, deg=0.0, yaw=0.0, traj=None, why="; ".join(whys[:3]))
+
+
+# the SM's settings on the robot (g1_fruits_picker/apple_picker/tuning.json): the depth trim of the target, and the standoff,
+# shorter for a close fruit
+X_TRIM = float(os.environ.get("IK_X_TRIM", 0.02))
+STANDOFF_MIN, STANDOFF_X_MIN = 0.05, 0.11
+
+
+def _trim(target):
+    t = np.asarray(target, float).reshape(3).copy()
+    t[0] += X_TRIM
+    return t
+
+
+def _standoff(gc, so):
+    """the SM's _standoff_m"""
+    ax, x0 = float(np.asarray(gc.approach, float)[0]), float(np.asarray(gc.p_wrist, float)[0])
+    return min(so, max(STANDOFF_MIN, (x0 - (STANDOFF_X_MIN + 0.01)) / ax)) if ax > 1e-6 else so
+
+
 def grasp_plan(target, neighbours, radius, attempts=3, standoff=0.09):
     import grasp_policy as GP
-    from grasp_planner import GraspCommand, descent_q_waypoints
+    from grasp_planner import GraspCommand, descent_q_waypoints, grasp_command
     from scipy.spatial.transform import Rotation as Rot
-    tp = np.asarray(target, float).reshape(3)
+    tp = _trim(target)
     nb = [(np.asarray(p, float).reshape(3), "red_apple") for p in neighbours]
     cands = GP.top_grasps(tp, nb, arm="right", use_waist=True, policy=GP.TreeReachPolicy(), radius=float(radius),
                           obstacles=[], n=int(attempts))
     out, whys = [], []
+    todo = []
+    if not cands:                                # the SM's last rung: the cone search
+        gc = grasp_command(tp, nb, arm="right", use_waist=True, policy=GP.TreeReachPolicy(), obstacles=[], fallback=True,
+                           radius=float(radius))
+        if gc.ok:
+            todo.append((gc, 0.0, 0.0))
     for rpy, info in cands:
         R_ = Rot.from_euler("zyx", [rpy[2], rpy[1], rpy[0]]).as_matrix()
         tt = np.asarray(info["target_torso"], float)
@@ -100,8 +195,9 @@ def grasp_plan(target, neighbours, radius, attempts=3, standoff=0.09):
                           approach=np.asarray(info["approach"], float), target_torso=tt,
                           q=np.asarray(info["q"], float), margin_deg=float(info["margin_deg"]),
                           crowded=bool(info["crowded"]), policy=str(info.get("policy", "")))
-        el, az = float(info.get("approach_el_deg", 0.0)), float(info.get("approach_az_deg", 0.0))
-        wps = descent_q_waypoints(gc, standoff_m=float(standoff))
+        todo.append((gc, float(info.get("approach_el_deg", 0.0)), float(info.get("approach_az_deg", 0.0))))
+    for gc, el, az in todo:
+        wps = descent_q_waypoints(gc, standoff_m=_standoff(gc, float(standoff)))
         if wps is None:
             whys.append(f"el {el:+.0f} az {az:+.0f}: no IK along the descent")
             continue
@@ -111,9 +207,30 @@ def grasp_plan(target, neighbours, radius, attempts=3, standoff=0.09):
             whys.append(f"el {el:+.0f} az {az:+.0f}: the descent hits the body ({c['worst'] * 100:+.1f} cm)")
             continue
         out.append(dict(waist=float(gc.waist_rad), wps=[list(map(float, q)) for q in wps], q=list(map(float, gc.q)),
-                        el=el, az=az, crowded=bool(info["crowded"]), approach=list(map(float, gc.approach)),
+                        el=el, az=az, crowded=bool(gc.crowded), approach=list(map(float, gc.approach)),
                         body=float(c["worst"])))
     return dict(ok=bool(out), cands=out, why="; ".join(whys) if whys else ("ok" if out else "no reachable tree pose"))
+
+
+def grasp_refine(target, neighbours, radius, waist, el, az, standoff=0.09):
+    """The SM's _redetect_and_refine: after the waist turn, the same grasp re-solved for the fresh sighting with the
+    waist FIXED and the same approach variant. target / neighbours in the torso frame AFTER the turn."""
+    import grasp_policy as GP
+    from grasp_planner import descent_q_waypoints, grasp_command
+    nb = [(np.asarray(p, float).reshape(3), "red_apple") for p in neighbours]
+    for cone in (False, True):                   # the SM's ladder: the same approach, else the cone search
+        gc = grasp_command(_trim(target), nb, arm="right", use_waist=False, policy=GP.TreeReachPolicy(), obstacles=[],
+                           fallback=cone, radius=float(radius), approach=(float(el), float(az)))
+        if gc.ok:
+            break
+    if not gc.ok:
+        return dict(ok=False, why="refined target not reachable")
+    wps = descent_q_waypoints(gc, standoff_m=_standoff(gc, float(standoff)))
+    if wps is None:
+        return dict(ok=False, why="no IK for the refined approach")
+    return dict(ok=True, why="ok", cand=dict(waist=float(waist), wps=[list(map(float, q)) for q in wps], q=list(map(float, gc.q)),
+                                             el=float(el), az=float(az), crowded=bool(gc.crowded),
+                                             approach=list(map(float, gc.approach))))
 
 
 def fk(q):
@@ -136,9 +253,14 @@ def main():
                 out = check(m["traj"], m["waist"], m.get("hand"))
             elif op == "twist":
                 out = twist(m["q0"], m["waist"], m.get("hand"))
+            elif op == "arc":
+                out = arc(m["q0"], m["waist"], m.get("hand"), m["up"], m["rod"], m["beta"], m["degs"], m["yaws"], m["time_s"])
             elif op == "grasp_plan":
                 out = grasp_plan(m["target"], m.get("neighbours", []), float(m.get("radius", 0.04)),
                                  int(m.get("attempts", 3)), float(m.get("standoff", 0.09)))
+            elif op == "grasp_refine":
+                out = grasp_refine(m["target"], m.get("neighbours", []), float(m.get("radius", 0.04)), float(m["waist"]),
+                                   float(m["el"]), float(m["az"]), float(m.get("standoff", 0.09)))
             elif op == "fk":
                 out = fk(m["q"])
             else:

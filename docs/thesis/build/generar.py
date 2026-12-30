@@ -12,16 +12,18 @@ def pdf(f):
 n = lambda s: re.sub(r"\W+", "", s).lower()
 ROM = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx"]
 D = C.construir(T + "/a.docx"); lab = D.lab; D = C.construir(T + "/b.docx", lab, {}, D.toc); pages = {}
-for _ in range(2):
-    p, tx = pdf(T + "/b.docx"); N = [n(x) for x in tx]; c1 = max(i for i, x in enumerate(N) if x.startswith("capítulo1elproblema")); cur = 0; pages = {}
+src = T + "/b.docx"
+for _ in range(4):  # hasta que la numeración de páginas del índice no cambie (normalmente 2 conversiones)
+    final, tx = pdf(src); prev = pages; N = [n(x) for x in tx]; c1 = max(i for i, x in enumerate(N) if x.startswith("capítulo1elproblema")); cur = 0; pages = {}
     for k, l, t, b in D.toc:
         key = n(t)[:45]; pre = l == 1 and k == "H" and not t.startswith(("CAP", "CONC", "RECO", "BIBL", "ANEXO"))
         rng = range(1, c1) if pre else range(c1, len(N))
         hit = [i for i in rng if (N[i].startswith(key) if (pre or (k == "H" and l == 1)) else key in N[i])]
         if not hit: print("SIN PÁGINA", t); continue
         i = hit[0]; pages[b] = ROM[i + 1] if pre else str(i - c1 + 1)
-    D = C.construir(T + "/b.docx", lab, pages, D.toc)
-D = C.construir(OUT, lab, pages, D.toc); final = pdf(OUT)[0]
+    if pages == prev: break
+    src = OUT; D = C.construir(OUT, lab, pages, D.toc)
+else: print("AVISO: la numeración de páginas no se estabilizó")
 with open(os.path.join(C.HERE, "..", "cambios_capitulo1.md"), "w") as f:
     f.write("# Cambios en el planteamiento del problema\n\nLos objetivos se copiaron sin cambios. Estos son los únicos cambios del planteamiento respecto del anteproyecto corregido.\n")
     for i, (a, b, m) in enumerate(C.CAMBIOS, 1): f.write(f"\n## {i}\n- **Antes:** {a}\n- **Después:** {b}\n- **Motivo:** {m}\n")

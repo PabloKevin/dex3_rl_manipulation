@@ -1,12 +1,59 @@
 # Harvest benchmarks: which numbers are current
 
-Updated 2026-12-28. Every count, CI and p-value below was recomputed from the CSVs.
+Updated 2026-12-29. Every count, CI and p-value below was recomputed from the CSVs.
 **All of these are simulation results, not real-robot harvests.**
 CI = 95% Wilson; paired p = exact McNemar on the same trees (same seed + env).
 Result files are copied to `docs/thesis/benchmarks/` (`bench/`, `mjsm/`, `REPORT.md`), with the same relative paths as the
 originals in `logs/v7_work/`. Section numbers in brackets refer to REPORT.md. Scripts and videos are only in `logs/v7_work/`.
 
-## Current benchmark: `def4_pedc_240` (2026-12-27) [§19]
+## CURRENT (2026-12-29): final benches, robot information only
+
+Every decision uses only what the real robot has (`--robot_info 1`), the peduncle follows Li et al. (2016) during the whole
+episode, and a fruit knocked off before the close is a miss. 240 trees (seeds 11-25 x 16); the config was tuned on seeds 31-37.
+Names: **hybrid** = v6.5 policy + aim map + leg odometry; **ik** = the original IK reach. Same close, tilt and carry in both.
+Frozen code and flags: `logs/v7_work/frozen_h5/`; runner `logs/v7_work/docbench.sh`.
+
+| Bench (Isaac) | Deposited | 95% CI | File |
+|---|---:|---|---|
+| **hybrid, balancing, 100 % force** | **176/240 = 73.3%** | 67.4-78.5% | `bench/doc_hyb_bal.csv` |
+| ik, balancing, 100 % force | 41/240 = 17.1% | 12.8-22.4% | `bench/doc_ik_bal.csv` |
+| hybrid, fixed base, 100 % force | 199/240 = 82.9% | 77.6-87.2% | `bench/doc_hyb_fix.csv` |
+| ik, fixed base, 100 % force | 66/240 = 27.5% | 22.2-33.5% | `bench/doc_ik_fix.csv` |
+| hybrid, balancing, 50 % force | 132/240 = 55.0% | 48.7-61.2% | `bench/doc_hyb_bal50.csv` |
+
+| Same five in MuJoCo (`mj_harvest/sm.py`, 240 trees) | Isaac | MuJoCo noslip 5 | MuJoCo raw |
+|---|---:|---:|---:|
+| hybrid, balancing | 176 | 176 = 73.3% | 151 = 62.9% |
+| ik, balancing | 41 | 47 = 19.6% | 30 = 12.5% |
+| hybrid, fixed base | 199 | 202 = 84.2% | 175 = 72.9% |
+| ik, fixed base | 66 | 55 = 22.9% | 39 = 16.3% |
+| hybrid, balancing, 50 % force | 132 | 131 = 54.6% | 126 = 52.5% |
+
+Files `mjsm/doc_*_{ns,raw}.csv`. Noslip 5: no bench differs from Isaac (p >= 0.18). Hybrid > ik, fixed > balancing (hybrid only) and
+100 % > 50 % force hold in both settings; ik fixed vs balancing does not (p = 0.38 / 0.23). Same rate, not the same trees (170/240 agree).
+The fixed-base runs were redone on 2026-12-30: `--fixed_base` first re-pinned the pelvis after each step and gave 0/240 (bench bug);
+it now removes the floating joint. Balancing rows are unaffected (identical rows before and after the change).
+
+Hybrid vs ik, paired: balancing 145 gained / 10 lost, p = 7.7e-32; fixed base 141 / 8, p = 1.5e-32 (no odometry involved).
+50 % vs 100 % force (hybrid, balancing): 9 gained / 53 lost, p = 1.1e-8; losses at the detach 17 -> 53; trees over 24.33 N 114 -> 70, over
+11.23 N 228 -> 174; mean carry force (median) 15.9 -> 7.1 N.
+Fixed vs balancing: hybrid 48 / 25, p = 0.0095; ik 48 / 23, p = 0.0041. The reach differs as a whole (motion, sway correction, walking).
+
+## Design comparisons (C1-C58) and observations without a bench (O1-O8)
+
+Every design decision in thesis section 3.5.9 cites a code from the register in Annex A. Source: `build/comparaciones.py`
+(reference CSV, variant CSV, probable cause, decision); CSV copies in `benchmarks/comparaciones/`; counts and McNemar p are
+computed when the document is built. `python3 build/comparaciones.py` prints them. C1-C44 used simulator truth and the weak
+peduncle (relative value only); C45 is the removal of that truth; C46-C58 are robot information only with the Li et al. law.
+IMU-input reach policies: C9 (24 vs 29 of 48), C10 (10 vs 37), C11 (24 vs 37).
+
+# SUPERSEDED: everything below
+
+**Do not cite the rates below as the system's performance.** Those benches read exact simulator data in some decisions (so
+"robot sensors only" below is WRONG), weakened the peduncle to 6-10 N after the close, and their IK replica was incomplete.
+They only compare variants run under equal conditions.
+
+## Former benchmark: `def4_pedc_240` (2026-12-27) [§19]
 
 240 trees (seeds 11–25 × 16 envs), staked tree with hanging apples, swaying trunk, collidable peduncle.
 
