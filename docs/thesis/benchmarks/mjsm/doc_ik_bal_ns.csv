@@ -239,3 +239,163 @@ arc_deg,arc_yaw,break_cause,carry_v_p90,close_all,close_off_cm,close_pad_sum,clo
 75.0,0.0,0,0.098,1,4.2,24.8,2.54,,5.8,-5.0,13,0,5.0,1,deposited,,,,13.4,0,to_dep,dropped on the way to the basket (to_dep),3.5,0.0,2.53,2.35,2.5,0,25,0,27.28,1,4.6
 75.0,-30.0,1,0.191,1,3.0,15.7,2.58,,1.7,-6.2,14,0,2.0,1,deposited,,,,3.3,0,to_dep,dropped on the way to the basket (to_dep),0.5,0.0,1.6,1.69,2.5,0,25,1,26.26,1,4.7
 75.0,0.0,0,0.144,1,3.1,36.1,2.56,,,,15,0,1.3,1,deposited,,,,2.8,0,return,dropped on the way to the basket (return),,0.0,1.8,1.86,2.3,1,25,0,20.54,1,3.7
+0.0,0.0,2,,1,3.8,43.8,2.4,,,,0,0,3.8,1,deposited,,,,13.8,0,detach,the apple slipped out during the detach,,0.0,3.2,2.97,2.5,0,27,1,23.12,1,5.3
+75.0,30.0,0,0.186,1,2.7,38.2,2.2,2.9,1.9,0.0,1,0,1.2,1,deposited,,,62.9,3.3,0,release,"released, but NOT in the basket",0.5,0.0,1.74,1.71,2.5,0,27,0,28.8,1,6.2
+,,0,,1,11.1,0.0,2.86,,,,2,0,,1,deposited,,,,20.2,0,grasp,nothing between the fingers after the close,,0.0,13.41,13.32,2.5,0,27,0,20.5,1,4.2
+75.0,30.0,0,0.049,1,6.2,8.2,2.56,,,,3,0,1.5,0,nothing in the hand after the pull,,,,5.3,0,check,nothing in the hand after the pull,,0.0,4.77,4.99,1.3,1,27,0,20.64,1,5.6
+75.0,60.0,2,0.074,1,2.3,22.2,2.5,,0.0,-15.0,4,0,1.6,1,deposited,,,,3.1,0,to_dep,dropped on the way to the basket (to_dep),2.1,0.0,3.87,3.35,0.0,1,27,1,24.86,1,5.8
+75.0,-30.0,2,0.187,1,4.0,21.2,2.48,3.0,1.9,-15.0,5,0,1.5,1,deposited,,,8.4,2.3,1,,deposited,0.6,0.0,1.95,2.19,2.5,0,27,1,29.18,1,4.4
+75.0,30.0,2,0.131,1,4.2,19.7,2.38,,,,6,0,1.5,0,dropped on the way to the basket (deposit),,,,3.1,0,return,dropped on the way to the basket (return),,0.0,3.16,3.08,2.5,0,27,1,20.44,1,3.4
+,,0,,1,11.2,0.0,2.9,,,,7,0,,1,deposited,,,,24.0,0,grasp,nothing between the fingers after the close,,0.0,12.62,13.44,2.5,0,27,0,21.64,1,3.8
+,,0,,,,,,,,,8,0,,1,deposited,,,,1.7,0,start,skipped: no IK plan,,0.0,,,,,27,0,0.48,1,0.6
+,,0,,1,7.0,2.5,3.06,,,,9,0,,0,dropped on the way to the basket (to_dep),,,,4.8,0,grasp,nothing between the fingers after the close,,0.0,5.71,5.79,0.0,1,27,0,24.32,1,4.5
+,,0,,,,,,,,,10,0,,0,nothing in the hand after the pull,,,,1.1,0,start,skipped: no IK plan,,0.0,,,,,27,0,0.48,1,0.5
+,,2,,,,,,,,,11,0,3.6,1,deposited,1.0,34.0,,5.0,0,pregrasp,knocked off the tree in the approach,,0.0,10.05,10.21,,,27,1,7.14,1,1.8
+60.0,60.0,2,0.192,1,0.9,48.2,2.0,2.7,1.4,-15.0,12,0,2.8,0,nothing between the fingers after the close,,,7.8,15.5,1,,deposited,11.0,0.0,7.75,7.57,0.0,1,27,1,55.02,2,8.8
+75.0,60.0,1,0.185,1,3.2,14.1,2.52,3.0,1.2,0.0,13,0,1.2,1,deposited,,,8.1,4.4,1,,deposited,0.4,0.0,1.78,1.66,2.5,0,27,1,29.16,1,5.1
+75.0,0.0,1,0.068,1,4.2,28.9,2.56,,5.9,0.0,14,0,1.1,0,the hand ended 12.5 cm from the apple goal (timeout),,,,8.6,0,deposit,dropped on the way to the basket (deposit),0.9,0.0,2.39,2.37,2.5,0,27,1,29.9,1,5.3
+,,2,,1,13.2,0.0,2.8,,,,15,0,,1,deposited,1.2,30.7,,20.9,0,approach,knocked off the tree in the approach,,0.0,13.04,13.39,2.5,0,27,1,28.36,2,4.7
+,,2,,1,8.0,0.0,2.9,,,,0,0,1.7,1,deposited,,,,14.1,0,grasp,nothing between the fingers after the close,,0.0,5.89,8.41,2.5,0,28,1,27.5,1,4.1
+75.0,60.0,1,0.137,1,4.4,12.7,2.54,3.0,3.1,0.0,1,0,,1,deposited,,,9.9,4.0,1,,deposited,1.4,0.0,4.9,4.25,1.7,1,28,1,46.7,1,6.8
+75.0,60.0,2,0.148,1,1.7,50.6,2.1,2.9,2.8,0.0,2,0,3.2,1,deposited,,,8.1,6.0,1,,deposited,0.3,0.0,3.22,3.23,1.9,1,28,1,43.12,1,6.4
+45.0,60.0,1,0.224,1,2.2,15.0,2.32,2.8,1.9,0.0,3,0,2.9,0,the apple slipped out during the detach,,,10.7,4.5,0,release,"released, but NOT in the basket",0.7,0.0,3.92,4.08,2.5,0,28,1,34.34,1,6.6
+,,0,,,,,,,,,4,0,1.6,1,deposited,,,,3.3,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,28,0,6.06,1,2.3
+,,0,,,,,,,,,5,0,,1,deposited,,,,1.1,0,start,skipped: no IK plan,,0.0,,,,,28,0,0.48,1,0.8
+45.0,-60.0,2,0.174,1,1.2,27.1,2.02,3.0,1.6,-15.0,6,0,4.2,0,nothing in the hand after the pull,,,9.4,3.3,1,,deposited,1.0,3.73,2.07,1.84,2.5,0,28,1,43.06,1,7.7
+,,0,,,,,,,,,7,0,5.3,1,deposited,,,,3.0,0,ready,IK re-detect: the target moved,,0.0,,,,,28,0,6.06,1,1.5
+,,0,,,,,,,,,8,0,,0,knocked off the tree in the approach,,,,2.0,0,start,skipped: no IK plan,,0.0,,,,,28,0,0.48,1,0.6
+,,2,,,,,,,,,9,0,,1,deposited,3.1,31.1,,6.5,0,approach,knocked off the tree in the approach,,0.0,,,,,28,1,3.54,1,1.2
+,,0,,,,,,,,,10,0,,1,deposited,,,,1.0,0,start,skipped: no IK plan,,0.0,,,,,28,0,0.48,1,0.6
+75.0,0.0,1,0.218,1,2.5,40.4,2.66,2.9,1.8,-6.5,11,0,1.9,1,deposited,,,8.4,2.7,1,,deposited,0.4,0.0,2.1,2.01,2.5,0,28,1,28.42,1,5.5
+,,0,,,,,,,,,12,0,,1,deposited,,,,2.5,0,start,skipped: no IK plan,,0.0,,,,,28,0,0.48,1,0.6
+75.0,30.0,1,0.224,1,2.6,38.5,2.66,2.9,1.7,-10.0,13,0,1.4,0,the apple slipped out during the detach,,,9.5,2.5,1,,deposited,0.8,0.0,1.76,1.75,2.5,0,28,1,28.76,1,5.5
+,,0,,,,,,,,,14,0,5.5,1,deposited,,,,3.4,0,ready,IK re-detect: the target moved,,0.0,,,,,28,0,6.06,1,1.2
+,,0,,,,,,,,,15,0,,1,deposited,,,,1.3,0,start,skipped: no IK plan,,0.0,,,,,28,0,0.48,1,0.6
+0.0,0.0,1,0.187,1,1.3,34.5,2.12,2.9,1.2,0.0,0,0,3.1,1,deposited,,,9.3,4.8,1,,deposited,0.7,0.0,2.47,2.2,1.8,1,29,1,28.28,1,5.4
+,,0,,,,,,,,,1,0,,0,dropped on the way to the basket (to_dep),,,,0.9,0,start,skipped: no IK plan,,0.0,,,,,29,0,0.48,1,0.7
+75.0,30.0,1,0.113,1,2.1,41.8,2.58,,3.5,0.0,2,0,1.4,1,deposited,,,,3.0,0,to_dep,dropped on the way to the basket (to_dep),0.4,0.0,1.75,1.52,2.5,0,29,1,22.34,1,3.8
+75.0,60.0,2,0.093,1,4.0,55.9,2.42,,,,3,0,2.0,1,deposited,,,,3.7,0,return,dropped on the way to the basket (return),,0.0,3.65,3.79,2.5,0,29,1,25.98,1,4.2
+45.0,60.0,0,0.086,1,3.6,26.0,2.54,,3.6,0.0,4,0,2.1,0,nothing between the fingers after the close,,,,16.3,0,to_dep,dropped on the way to the basket (to_dep),7.5,0.0,0.96,1.32,2.5,0,29,0,38.8,1,7.6
+60.0,60.0,1,0.153,1,2.9,42.3,2.36,2.9,2.3,-15.0,5,0,,1,deposited,,,8.6,4.9,1,,deposited,1.6,19.09,4.42,3.62,2.5,0,29,1,41.14,1,7.3
+75.0,-60.0,2,0.153,1,2.6,23.7,2.24,2.9,1.5,-15.0,6,0,,1,deposited,,,10.0,4.5,1,,deposited,0.5,0.0,2.96,3.05,2.5,0,29,1,41.18,1,7.1
+,,0,,,,,,,,,7,0,,0,dropped on the way to the basket (deposit),,,,1.7,0,start,skipped: no IK plan,,0.0,,,,,29,0,0.48,1,0.6
+60.0,60.0,2,0.181,1,3.2,27.6,2.7,2.9,0.0,0.0,8,0,3.9,1,deposited,,,9.1,4.7,1,,deposited,0.6,0.0,3.0,3.35,1.0,1,29,1,42.86,1,7.2
+75.0,60.0,0,0.189,1,3.9,35.7,2.58,,5.9,-10.0,9,0,1.1,0,nothing between the fingers after the close,,,,6.0,0,to_dep,dropped on the way to the basket (to_dep),0.6,0.0,1.51,1.55,2.5,0,29,0,26.4,1,5.2
+,,0,,,,,,,,,10,0,,1,deposited,,,,1.1,0,start,skipped: no IK plan,,0.0,,,,,29,0,0.48,1,0.7
+75.0,60.0,1,0.16,1,1.4,20.0,2.6,2.9,2.3,0.0,11,0,2.3,1,deposited,,,9.5,4.0,1,,deposited,0.7,9.36,2.84,2.97,2.5,0,29,1,41.34,1,7.4
+,,0,,1,9.5,1.2,2.86,,,,12,0,,1,deposited,,,,8.7,0,grasp,nothing between the fingers after the close,,0.0,18.04,18.45,2.5,0,29,0,21.58,1,4.2
+,,2,,1,6.3,1.9,2.82,,,,13,0,,1,deposited,,,,17.6,0,grasp,nothing between the fingers after the close,,0.0,5.77,7.46,0.0,1,29,1,19.18,1,3.3
+,,0,,,,,,,,,14,0,2.8,1,deposited,,,,3.3,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,29,0,6.06,1,1.3
+,,0,,,,,,,,,15,0,3.0,1,deposited,,,,2.8,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,29,0,6.06,1,1.5
+,,2,,,,,,,,,0,0,2.8,1,deposited,-9.1,49.6,,3.8,0,approach,knocked off the tree in the approach,,0.0,,,,,30,1,3.98,1,2.1
+75.0,0.0,0,0.226,1,3.7,33.9,2.56,,,,1,0,2.1,0,dropped on the way to the basket (to_dep),,,,3.0,0,return,dropped on the way to the basket (return),,0.0,1.91,2.07,2.5,0,30,0,20.26,1,4.3
+75.0,60.0,0,0.192,1,11.2,0.0,2.9,3.0,3.6,-15.0,2,0,,0,knocked off the tree in the approach,,,60.5,12.1,0,release,"released, but NOT in the basket",3.3,0.0,7.12,7.97,0.0,1,30,0,36.02,1,6.2
+75.0,60.0,2,0.156,1,2.4,43.2,2.36,3.0,2.5,-4.9,3,0,,1,deposited,,,8.5,7.3,1,,deposited,1.3,0.0,2.53,2.59,0.0,1,30,1,33.38,1,5.3
+,,2,,,,,,,,,4,0,2.7,0,knocked off the tree in the approach,-5.8,46.9,,2.7,0,approach,knocked off the tree in the approach,,0.0,,,,,30,1,4.38,1,1.3
+75.0,60.0,2,0.183,1,4.0,27.2,2.48,3.0,2.6,0.0,5,0,,1,deposited,,,8.7,3.9,1,,deposited,0.2,0.0,5.1,4.18,0.0,1,30,1,35.04,1,6.2
+75.0,-30.0,2,0.134,1,3.0,27.3,2.66,,1.9,-15.0,6,0,1.3,0,done,,,,17.4,0,deposit,dropped on the way to the basket (deposit),6.5,0.0,10.89,12.44,2.5,0,30,1,54.18,2,8.4
+0.0,0.0,0,0.006,1,2.2,34.5,2.1,,,,7,0,3.4,0,knocked off the tree in the approach,,,,3.3,0,return,dropped on the way to the basket (return),,0.0,2.16,2.08,0.0,1,30,0,21.82,1,3.4
+,,0,,,,,,,,,8,0,,0,knocked off the tree in the approach,,,,2.4,0,start,skipped: no IK plan,,0.0,,,,,30,0,0.48,1,0.6
+,,0,,,,,,,,,9,0,5.1,1,deposited,,,,2.7,0,ready,IK re-detect: the target moved,,0.0,,,,,30,0,6.06,1,1.3
+75.0,60.0,1,0.17,1,1.5,55.1,2.2,2.8,3.1,-5.0,10,0,4.4,1,deposited,,,8.4,6.3,1,,deposited,2.0,23.2,3.87,4.09,0.0,1,30,1,39.02,1,7.3
+0.0,0.0,2,0.205,1,3.7,22.1,2.46,3.0,3.2,-15.0,11,0,,1,deposited,,,9.7,3.9,1,,deposited,3.7,0.0,5.99,5.55,2.5,0,30,1,29.4,1,5.0
+75.0,30.0,1,0.188,1,3.6,25.1,2.44,,0.0,0.0,12,0,2.5,0,dropped on the way to the basket (to_dep),,,,2.7,0,deposit,dropped on the way to the basket (deposit),0.2,0.0,2.09,2.09,2.5,0,30,1,30.64,1,4.8
+,,1,,1,10.5,0.0,3.16,,,,13,0,,0,nothing between the fingers after the close,,,,5.2,0,grasp,nothing between the fingers after the close,,0.0,4.44,4.43,0.2,1,30,1,22.24,1,3.6
+,,0,,1,9.1,0.0,2.86,,,,14,0,4.9,1,deposited,,,,21.9,0,start,skipped: no IK plan,,0.0,6.63,9.14,2.5,0,30,0,24.78,2,4.6
+75.0,60.0,1,0.154,1,130.4,0.0,3.08,2.9,2.6,0.0,15,0,4.8,0,knocked off the tree in the approach,,,1307.5,5.7,0,release,"released, but NOT in the basket",3.2,0.0,4.03,4.21,2.5,0,30,1,39.72,1,6.4
+75.0,60.0,0,0.087,1,3.3,15.4,2.58,,,,0,0,,0,the apple slipped out during the detach,,,,4.6,0,return,dropped on the way to the basket (return),,0.0,4.4,4.39,0.0,1,38,0,25.88,1,4.3
+75.0,-30.0,0,0.099,1,1.9,39.4,2.64,,5.9,-12.5,1,0,1.7,0,the apple slipped out during the detach,,,,3.7,0,to_dep,dropped on the way to the basket (to_dep),0.6,0.0,1.67,1.58,2.5,0,38,0,25.5,1,4.5
+75.0,60.0,0,0.134,1,2.2,33.3,2.58,,,,2,0,1.5,0,dropped on the way to the basket (to_dep),,,,2.1,0,check,nothing in the hand after the pull,,0.0,1.72,1.83,2.5,0,38,0,20.54,1,4.0
+75.0,0.0,2,0.185,1,2.7,29.7,2.48,2.9,2.3,-15.0,3,0,2.2,0,nothing in the hand after the pull,,,10.4,3.7,1,,deposited,0.5,0.0,3.41,2.31,0.9,1,38,1,29.4,1,4.7
+,,0,,1,9.1,0.5,3.16,,,,4,0,,1,deposited,,,,9.5,0,grasp,nothing between the fingers after the close,,0.0,12.16,12.6,2.5,0,38,0,21.98,1,4.8
+75.0,60.0,2,0.136,1,4.9,24.2,2.52,,0.4,-15.0,5,0,,1,deposited,,,,4.2,0,to_dep,dropped on the way to the basket (to_dep),1.4,0.0,4.0,3.19,0.0,1,38,1,33.84,1,5.0
+,,2,,,,,,,,,6,0,4.0,1,deposited,-4.8,43.8,,3.2,0,approach,knocked off the tree in the approach,,0.0,,,,,38,1,3.52,1,1.2
+,,0,,,,,,,,,7,0,,1,deposited,,,,1.1,0,start,skipped: no IK plan,,0.0,,,,,38,0,0.48,1,0.6
+0.0,0.0,1,,1,3.7,22.9,2.44,,,,8,0,,1,deposited,,,,3.0,0,detach,the apple slipped out during the detach,,0.0,2.58,3.08,2.5,0,38,1,21.82,1,4.3
+75.0,60.0,0,0.064,1,2.5,40.4,2.58,,2.8,-10.0,9,0,2.3,0,nothing in the hand after the pull,,,,3.4,0,to_dep,dropped on the way to the basket (to_dep),0.8,0.0,1.57,1.33,2.5,0,38,0,23.86,1,4.3
+,,2,,,,,,,,,10,0,,1,deposited,2.1,48.2,,4.1,0,pregrasp,knocked off the tree in the approach,,0.0,10.32,10.43,,,38,1,8.66,1,1.8
+,,0,,1,9.1,0.9,3.14,,,,11,0,,1,deposited,,,,4.2,0,grasp,nothing between the fingers after the close,,0.0,2.92,3.1,0.0,1,38,0,19.6,1,3.9
+,,2,,,,,,,,,12,0,3.6,1,deposited,1.1,61.2,,3.7,0,approach,knocked off the tree in the approach,,13.2,,,,,38,1,5.26,1,1.5
+,,2,,,,,,,,,13,0,,1,deposited,1.9,49.7,,7.4,0,approach,knocked off the tree in the approach,,0.0,,,,,38,1,5.0,1,1.4
+,,0,,,,,,,,,14,0,1.9,1,deposited,,,,2.6,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,38,0,6.06,1,2.6
+75.0,0.0,0,0.162,1,4.2,36.1,2.62,,4.8,0.0,15,0,1.7,1,deposited,,,,4.0,0,to_dep,dropped on the way to the basket (to_dep),1.1,0.0,2.36,2.37,2.5,0,38,0,26.02,1,5.0
+,,0,,,,,,,,,0,0,,1,deposited,,,,1.1,0,start,skipped: no IK plan,,0.0,,,,,39,0,0.48,1,0.6
+75.0,-30.0,2,0.175,1,1.8,59.6,2.16,3.0,1.8,0.0,1,0,,1,deposited,,,10.2,5.5,1,,deposited,0.7,0.0,5.3,5.12,0.0,1,39,1,39.84,1,6.4
+,,0,,,,,,,,,2,0,,1,deposited,,,,1.4,0,start,skipped: no IK plan,,0.0,,,,,39,0,0.48,1,0.7
+75.0,60.0,1,0.08,1,4.9,15.8,2.54,,,,3,0,,1,deposited,,,,24.9,0,return,dropped on the way to the basket (return),,0.0,3.96,4.4,2.5,0,39,1,20.8,1,3.4
+75.0,30.0,2,0.188,1,1.7,33.4,1.94,3.0,1.0,-15.0,4,0,1.2,1,deposited,,,8.9,3.4,1,,deposited,1.4,0.0,1.68,1.77,2.5,0,39,1,28.14,1,5.1
+,,0,,1,11.8,0.0,3.0,,,,5,0,,1,deposited,,,,4.7,0,grasp,nothing between the fingers after the close,,0.0,7.99,7.31,0.0,1,39,0,19.86,1,3.4
+75.0,-30.0,1,0.197,1,2.7,20.8,2.62,,,,6,0,1.1,0,nothing between the fingers after the close,,,,26.1,0,check,nothing in the hand after the pull,,0.0,1.9,1.86,2.5,0,39,1,21.6,1,3.5
+75.0,60.0,2,0.217,1,2.3,27.6,2.08,2.9,0.0,-15.0,7,0,3.3,0,done,,,10.7,3.1,1,,deposited,1.2,0.0,2.45,2.45,2.5,0,39,1,30.34,1,5.4
+45.0,60.0,1,0.181,1,4.3,25.7,2.48,2.9,1.8,0.0,8,0,2.9,1,deposited,,,6.7,4.6,1,,deposited,0.6,0.0,3.87,3.99,0.0,1,39,1,39.18,1,6.9
+75.0,0.0,0,0.155,1,3.3,37.0,2.68,,5.1,0.0,9,0,1.6,0,knocked off the tree in the approach,,,,17.2,0,to_dep,dropped on the way to the basket (to_dep),3.9,21.15,2.61,2.47,2.5,0,39,0,23.08,1,4.6
+,,0,,,,,,,,,10,0,,1,deposited,,,,1.2,0,start,skipped: no IK plan,,0.0,,,,,39,0,0.48,1,0.7
+75.0,30.0,2,0.003,1,5.0,13.8,2.58,,,,11,0,3.9,1,deposited,,,,4.1,0,return,dropped on the way to the basket (return),,0.0,4.41,4.26,2.5,0,39,1,18.22,1,3.1
+75.0,60.0,1,0.205,1,1.3,25.0,1.86,2.9,1.9,-15.0,12,0,1.9,1,deposited,,,9.1,2.0,1,,deposited,0.7,0.0,0.8,0.97,0.0,1,39,1,27.7,1,4.5
+75.0,30.0,2,0.186,1,1.6,34.8,2.3,3.0,1.0,-15.0,13,0,1.7,0,nothing in the hand after the pull,,,9.5,3.5,1,,deposited,0.5,0.0,1.51,1.38,2.5,0,39,1,28.12,1,4.5
+0.0,0.0,1,0.193,1,2.0,42.0,2.14,2.9,1.3,-5.0,14,0,3.4,1,deposited,,,8.9,3.4,1,,deposited,0.7,0.0,2.43,2.9,2.5,0,39,1,27.54,1,5.3
+75.0,30.0,0,0.172,1,2.7,23.4,2.48,,5.7,0.0,15,0,1.1,0,nothing between the fingers after the close,,,,3.1,0,to_dep,dropped on the way to the basket (to_dep),0.7,0.0,1.86,1.83,2.5,0,39,0,23.94,1,4.2
+,,2,,,,,,,,,0,0,,1,deposited,-11.7,48.5,,4.1,0,ready,knocked off the tree in the approach,,0.0,,,,,40,1,2.26,1,0.9
+75.0,60.0,0,0.066,1,4.1,16.1,2.68,,3.8,-5.7,1,0,1.9,1,deposited,,,,6.1,0,to_dep,dropped on the way to the basket (to_dep),0.2,0.0,1.49,1.41,2.5,0,40,0,26.42,1,4.5
+,,0,,1,11.3,0.0,2.92,,,,2,0,,1,deposited,,,,3.6,0,grasp,nothing between the fingers after the close,,0.0,9.0,9.22,0.0,1,40,0,22.72,1,4.4
+75.0,60.0,1,0.171,1,2.7,30.8,2.54,2.9,1.4,-5.0,3,0,2.3,0,nothing in the hand after the pull,,,8.9,4.2,1,,deposited,0.4,0.0,3.8,3.77,0.0,1,40,1,37.48,1,5.9
+0.0,0.0,1,0.19,1,1.2,29.9,1.94,2.9,2.2,0.0,4,0,,1,deposited,,,8.5,4.2,1,,deposited,0.4,103.66,1.1,1.38,2.5,0,40,1,28.86,1,5.5
+45.0,60.0,1,0.165,1,3.5,29.8,2.44,2.9,3.5,0.0,5,0,2.4,1,deposited,,,9.5,4.5,1,,deposited,0.9,69.09,3.33,4.32,2.5,0,40,1,43.38,1,7.6
+,,0,,,,,,,,,6,0,,1,deposited,,,,1.4,0,start,skipped: no IK plan,,0.0,,,,,40,0,0.48,1,0.6
+,,1,,1,6.2,0.9,2.64,,,,7,0,3.2,1,deposited,3.7,35.8,,4.7,0,pregrasp,knocked off the tree in the approach,,0.0,5.24,4.82,2.5,0,40,1,29.78,2,5.7
+0.0,0.0,1,0.185,1,2.1,26.6,2.5,2.9,2.4,-15.0,8,0,3.0,0,dropped on the way to the basket (to_dep),,,10.1,3.1,1,,deposited,0.5,0.0,3.82,3.11,2.5,0,40,1,35.0,1,5.3
+,,0,,1,20.8,0.0,2.84,,,,9,0,,1,deposited,,,,25.8,0,grasp,nothing between the fingers after the close,,0.0,19.93,19.07,2.5,0,40,0,23.4,1,3.3
+,,0,,,,,,,,,10,0,,0,dropped on the way to the basket (to_dep),,,,1.0,0,start,skipped: no IK plan,,0.0,,,,,40,0,0.48,1,0.7
+75.0,60.0,2,0.225,1,3.7,21.2,2.42,2.9,2.5,-1.3,11,0,,1,deposited,,,1.7,12.9,1,,deposited,2.3,0.0,2.49,2.66,0.0,1,40,1,35.86,1,4.3
+75.0,0.0,1,0.211,1,2.9,37.9,2.76,,3.5,0.0,12,0,1.4,1,deposited,,,,3.2,0,to_dep,dropped on the way to the basket (to_dep),1.1,0.0,2.18,2.05,0.6,1,40,1,25.7,1,4.3
+,,0,,,,,,,,,13,0,5.7,1,deposited,,,,3.0,0,ready,IK re-detect: the target moved,,0.0,,,,,40,0,6.06,1,1.2
+75.0,30.0,2,0.179,1,3.3,34.9,2.22,2.9,0.7,-15.0,14,0,1.0,1,deposited,,,8.4,3.2,1,,deposited,0.1,0.0,2.72,2.61,2.5,0,40,1,28.86,1,5.1
+75.0,-30.0,1,0.194,1,3.2,17.2,2.58,,,,15,0,1.5,1,deposited,,,,4.0,0,check,nothing in the hand after the pull,,0.0,2.68,2.5,2.5,0,40,1,20.32,1,4.1
+,,0,,,,,,,,,0,0,,1,deposited,,,,1.2,0,start,skipped: no IK plan,,0.0,,,,,44,0,0.48,1,0.5
+,,0,,,,,,,,,1,0,,1,deposited,,,,1.0,0,start,skipped: no IK plan,,0.0,,,,,44,0,0.48,1,0.4
+75.0,0.0,1,0.227,1,3.8,31.0,2.6,,,,2,0,1.1,0,the apple slipped out during the detach,,,,3.9,0,check,nothing in the hand after the pull,,0.0,2.08,2.07,2.5,0,44,1,20.82,1,3.6
+75.0,60.0,0,0.231,1,3.7,39.1,2.74,,12.8,0.0,3,0,1.3,1,deposited,,,,28.6,0,to_dep,dropped on the way to the basket (to_dep),0.5,0.0,2.07,2.07,2.5,0,44,0,26.44,1,4.2
+,,2,,1,101.6,0.0,3.08,,,,4,0,,1,deposited,,,,8.0,0,grasp,nothing between the fingers after the close,,7.81,5.51,5.03,2.5,0,44,1,28.7,1,3.3
+0.0,0.0,1,0.209,1,2.7,54.1,2.26,2.9,1.7,-15.0,5,0,4.4,1,deposited,,,9.6,3.6,1,,deposited,3.2,0.0,4.1,4.03,2.5,0,44,1,26.96,1,4.8
+0.0,0.0,2,,1,1.8,25.4,2.2,,,,6,0,4.1,1,deposited,,,,4.9,0,detach,the apple slipped out during the detach,,1.4,3.01,3.13,1.9,1,44,1,21.3,1,3.8
+,,0,,1,10.4,0.0,2.8,,,,7,0,,1,deposited,,,,17.5,0,grasp,nothing between the fingers after the close,,0.0,9.37,14.49,2.5,0,44,0,22.1,1,3.9
+,,1,,,,,,,,,8,0,4.5,1,deposited,3.5,31.4,,3.1,0,approach,knocked off the tree in the approach,,0.0,,,,,44,1,3.22,1,1.2
+75.0,60.0,2,0.18,1,0.9,26.9,2.0,2.9,1.1,0.0,9,0,1.8,0,dropped on the way to the basket (to_dep),,,9.5,2.7,1,,deposited,0.9,0.0,1.25,1.11,0.0,1,44,1,28.72,1,5.4
+75.0,60.0,2,0.16,1,1.8,40.1,2.34,2.8,1.4,0.0,10,0,,1,deposited,,,9.0,3.9,1,,deposited,0.4,41.87,4.14,4.07,2.5,0,44,1,41.22,1,6.5
+75.0,60.0,1,0.177,1,1.2,25.4,2.12,2.9,2.8,-15.0,11,0,4.2,1,deposited,,,9.5,6.1,1,,deposited,2.3,9.44,2.59,2.73,2.5,0,44,1,33.5,1,5.9
+45.0,60.0,1,0.165,1,3.3,14.1,2.36,2.9,1.4,-5.0,12,0,1.7,0,done,,,9.3,4.2,1,,deposited,0.2,0.0,2.97,2.97,1.6,1,44,1,39.9,1,6.8
+75.0,30.0,2,0.187,1,5.2,35.9,2.46,2.9,2.2,-5.0,13,0,2.2,1,deposited,,,8.5,4.6,1,,deposited,0.7,0.0,10.86,10.5,2.5,0,44,1,32.38,1,5.1
+60.0,60.0,1,0.155,1,2.3,49.5,2.22,2.9,3.4,-5.0,14,0,2.6,0,dropped on the way to the basket (deposit),,,7.8,3.6,1,,deposited,0.9,38.0,3.35,3.55,2.5,0,44,1,41.84,1,6.6
+,,0,,,,,,,,,15,0,1.8,1,deposited,,,,2.8,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,44,0,6.06,1,1.7
+75.0,60.0,2,0.07,1,5.6,46.0,2.48,,,,0,0,3.9,1,deposited,,,,4.8,0,return,dropped on the way to the basket (return),,0.0,3.21,3.42,2.5,0,45,1,23.44,1,3.8
+,,0,,,,,,,,,1,0,,1,deposited,,,,1.4,0,start,skipped: no IK plan,,0.0,,,,,45,0,0.48,1,0.6
+,,0,,,,,,,,,2,0,4.4,1,deposited,,,,2.9,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,45,0,6.06,1,1.5
+,,2,,,,,,,,,3,0,3.3,1,deposited,-3.9,51.9,,1.6,0,approach,knocked off the tree in the approach,,0.0,,,,,45,1,3.1,1,1.0
+,,2,,,,,,,,,4,0,,1,deposited,-10.3,45.1,,4.8,0,approach,knocked off the tree in the approach,,0.0,,,,,45,1,2.64,1,1.1
+75.0,60.0,2,0.187,1,1.7,39.1,2.0,3.0,1.3,-15.0,5,0,1.1,1,deposited,,,8.7,3.1,1,,deposited,0.2,0.0,1.39,1.35,1.6,1,45,1,29.24,1,5.0
+,,0,,1,9.2,0.9,3.06,,,,6,0,,1,deposited,,,,9.6,0,grasp,nothing between the fingers after the close,,0.0,12.76,13.67,2.5,0,45,0,22.16,1,3.7
+45.0,60.0,1,0.168,1,4.3,26.7,2.5,3.0,2.7,-5.0,7,0,2.9,1,deposited,,,9.1,3.5,1,,deposited,1.1,0.0,3.21,3.03,0.4,1,45,1,40.1,1,7.3
+,,0,,,,,,,,,8,0,,1,deposited,,,,1.1,0,start,skipped: no IK plan,,0.0,,,,,45,0,0.48,1,0.8
+75.0,60.0,0,0.04,1,4.6,31.6,2.56,,,,9,0,2.3,1,deposited,,,,4.3,0,return,dropped on the way to the basket (return),,0.0,3.51,3.87,0.0,1,45,0,28.5,1,5.7
+,,1,,,,,,,,,10,0,1.7,1,deposited,7.6,21.3,,2.3,0,approach,knocked off the tree in the approach,,0.0,,,,,45,1,6.9,1,2.6
+,,0,,,,,,,,,11,0,,1,deposited,,,,1.2,0,start,skipped: no IK plan,,0.0,,,,,45,0,0.48,1,0.7
+,,0,,,,,,,,,12,0,4.9,1,deposited,,,,4.2,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,45,0,6.06,1,1.5
+75.0,30.0,0,0.17,1,2.7,36.7,2.76,,4.7,0.0,13,0,2.6,1,deposited,,,,6.6,0,to_dep,dropped on the way to the basket (to_dep),0.2,0.0,2.07,1.77,2.5,0,45,0,26.58,1,4.6
+75.0,0.0,0,0.111,1,4.3,34.4,2.54,,,,14,0,1.7,1,deposited,,,,15.7,0,check,nothing in the hand after the pull,,169.55,2.27,2.3,2.5,0,45,0,21.9,1,3.9
+0.0,0.0,0,,1,5.4,53.6,2.52,,,,15,0,,1,deposited,,,,4.3,0,detach,the apple slipped out during the detach,,0.0,4.07,4.16,2.5,0,45,0,24.52,1,3.8
+,,2,,,,,,,,,0,0,3.0,0,the apple slipped out during the detach,-9.3,46.2,,4.0,0,approach,knocked off the tree in the approach,,0.0,,,,,46,1,4.52,1,1.1
+75.0,60.0,0,0.067,1,2.9,24.1,2.46,,3.1,-15.0,1,0,1.7,0,nothing between the fingers after the close,,,,2.9,0,to_dep,dropped on the way to the basket (to_dep),0.8,0.0,1.25,1.28,2.5,0,46,0,23.94,1,4.8
+75.0,60.0,1,0.167,1,3.7,23.9,2.3,2.9,1.1,0.0,2,0,,1,deposited,,,9.2,7.3,1,,deposited,2.1,0.0,4.48,5.01,0.1,1,46,1,34.88,1,5.5
+,,1,,,,,,,,,3,0,,0,the apple slipped out during the detach,4.6,33.8,,7.4,0,pregrasp,knocked off the tree in the approach,,0.0,3.38,3.08,,,46,1,7.2,1,1.6
+75.0,60.0,1,0.016,1,5.8,25.3,2.74,,,,4,0,,1,deposited,,,,7.2,0,return,dropped on the way to the basket (return),,0.0,5.36,5.67,0.0,1,46,1,29.88,1,5.7
+75.0,0.0,2,0.18,1,2.6,36.2,2.46,3.0,1.6,0.0,5,0,2.3,1,deposited,,,8.8,4.7,1,,deposited,0.7,0.0,1.81,1.94,2.5,0,46,1,29.22,1,4.2
+,,0,,,,,,,,,6,0,1.4,0,dropped on the way to the basket (deposit),,,,2.0,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,46,0,6.06,1,2.0
+75.0,-60.0,1,0.112,1,3.5,27.6,2.54,,3.4,-15.0,7,0,1.7,0,the hand ended 6.6 cm from the apple goal (timeout),,,,9.0,0,deposit,dropped on the way to the basket (deposit),0.4,0.0,1.71,1.91,2.5,0,46,1,30.38,1,4.6
+,,0,,,,,,,,,8,0,13.1,0,the apple slipped out during the detach,,,,15.4,0,ready,IK re-detect: the target moved,,0.0,,,,,46,0,6.06,1,1.6
+,,0,,,,,,,,,9,0,,0,the apple slipped out during the detach,,,,1.7,0,start,skipped: no IK plan,,0.0,,,,,46,0,0.48,1,0.7
+,,0,,,,,,,,,10,0,5.3,0,nothing in the hand after the pull,,,,2.4,0,ready,IK re-detect: the target moved,,0.0,,,,,46,0,6.06,1,1.5
+75.0,30.0,0,0.075,1,2.8,35.4,2.7,,4.1,-15.0,11,0,1.6,1,deposited,,,,2.8,0,to_dep,dropped on the way to the basket (to_dep),0.9,0.0,1.18,1.26,2.5,0,46,0,25.4,1,4.1
+60.0,60.0,0,0.042,1,4.1,24.5,2.48,,,,12,0,1.5,1,deposited,,,,4.9,0,return,dropped on the way to the basket (return),,0.0,3.5,3.4,0.0,1,46,0,26.46,1,6.0
+,,0,,1,26.9,0.0,2.82,,,,13,0,,0,dropped on the way to the basket (to_dep),,,,14.1,0,grasp,nothing between the fingers after the close,,0.0,17.34,22.99,2.5,0,46,0,26.64,1,4.3
+,,1,,,,,,,,,14,0,1.2,1,deposited,7.8,20.9,,2.8,0,approach,knocked off the tree in the approach,,0.0,,,,,46,1,9.26,1,2.9
+,,0,,,,,,,,,15,0,2.8,1,deposited,,,,3.7,0,ready,IK re-detect: no IK for the refined approach,,0.0,,,,,46,0,6.06,1,1.4

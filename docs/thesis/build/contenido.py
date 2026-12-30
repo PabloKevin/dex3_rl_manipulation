@@ -1,4 +1,5 @@
 """Contenido de la tesis. Entrega 1: preliminares, capítulos 1 y 2, y esqueleto del resto."""
+from lxml import etree
 import copy, json, os, re, sys
 from docx.oxml.ns import qn
 from docx.shared import Cm
@@ -7,15 +8,23 @@ import cap3_control
 HERE = os.path.dirname(os.path.abspath(__file__)); FIG = HERE + "/figuras/"
 
 # ── cambios mínimos del planteamiento: (antes, después, motivo) ──
-CAMBIOS = [
+CAMBIOS = [("(Anthropic, 2026)", "(Anthropic, 2026b)", "Se agregó otra referencia de Anthropic del mismo año (Claude Code), y APA distingue ambas con letras."),
+    
  ("Con lo cual, las políticas de aprendizaje por refuerzo que se entrenarán en simulación, esperan ser implementadas en el robot real para verificar su interacción con el mundo real.",
-  "Con lo cual, una versión de las políticas de aprendizaje por refuerzo entrenadas en simulación pudo ser implementada en el robot real para verificar su interacción con el mundo real.",
+  "Por ello, una versión de las políticas de aprendizaje por refuerzo entrenadas en simulación pudo ser implementada en el robot real para verificar su interacción con el mundo real.",
   "El futuro ya no corresponde. Se dice \"una versión\" porque el robot ejecutó una política anterior a la del sistema final."),
  ("El éxito de esta propuesta no solo validará la continuidad de una línea de investigación local en la UTEC, sino que proporcionará herramientas tecnológicas capaces de aumentar",
   "Esta propuesta no solo da continuidad a una línea de investigación local en la UTEC, sino que proporciona herramientas tecnológicas orientadas a aumentar",
   "El futuro ya no corresponde. \"Capaces de\" pasa a \"orientadas a\" porque el efecto sobre la producción no se midió."),
  ("(Yamaguchi & Atkeson, 2019)", "(Yamaguchi y Atkeson, 2019)", "Conjunción en español dentro del texto (pendiente 4 de la guía)."),
+ ("Newport Shropshire", "Newport, Shropshire", "Faltaba la coma."),
+ ("el 66% del", "el 66 % del", "Espacio antes del signo, como en el resto del documento."),
+ ("(NFU, 2022; Nie", "(National Farmers' Union [NFU], 2022; Nie", "La sigla se desarrolla en su primera mención."),
+ ("(Unitree Robotics, s.f.-a)", "(Unitree Robotics, s.f.-b)", "APA 7 ordena por título las obras sin fecha del mismo autor."),
 ]
+# comas que separaban elementos de la misma oración; la redacción de los objetivos no cambia
+OBJ = [("refuerzo profundo, para que", "refuerzo profundo para que"), ("Implementar en hardware, el controlador", "Implementar en hardware el controlador")]
+VIABLE = "El problema es, además, factible de estudiar con los medios disponibles: programas de simulación sin costo de licencia, una computadora portátil con unidad gráfica y acceso al robot del laboratorio de Harper Adams University. También es vulnerable en sentido metodológico, es decir, puede modificarse mediante la intervención, porque cada cambio de diseño se ensaya sobre los mismos árboles simulados y su efecto se mide. Su valor teórico reside en aportar evidencia sobre qué fases de una manipulación con contacto conviene aprender y cuáles programar, y sobre cómo influye en los resultados la información que recibe el controlador."
 
 def plain(p): return "".join(t.text or "" for t in p.iter(qn("w:t")))
 def markup(p):
@@ -46,6 +55,8 @@ def caratula(D):
     fill(R["Anteproyecto"], "Trabajo Final", "Grado")
     R["Anteproyecto"].addnext(fill(copy.deepcopy(nom), "Correo electrónico", "pablo.pereira.p@estudiantes.utec.edu.uy"))
     fill(R["Docente/s tutor/es"], "Docente/s tutor/es", "Nahuel Deniz, Lucas Baldezzari")
+    tit = next(p for p in D.d.paragraphs if p.text.startswith("CONTROL DEL TREN SUPERIOR"))
+    D.note(tit.runs, "Sugerencia, sin aplicar: el título se conserva como en el anteproyecto. Si los tutores aceptan un cambio, podría reflejar que el sistema final es híbrido y que cosecha con un solo brazo. Por ejemplo: «Sistema híbrido de cosecha de manzanas con un brazo y una mano sensorizada de un robot humanoide mediante aprendizaje por refuerzo profundo».")
     fill(R["Fecha de Entrega"], "Fecha de presentación", "18/01/2027"); t.remove(R["Código Anteproyecto"])
 
 def tramo(D, a, b):
@@ -60,10 +71,11 @@ def preliminares(D, entries):
     pre("DECLARACIÓN DE AUTORÍA", False)
     D.P("Yo, Pablo Kevin Pereira Pérez, C.I. 5.482.092-1, declaro que el presente trabajo es de mi autoría y que fue elaborado por mí. Todas las fuentes de información citadas o usadas como argumento se encuentran referenciadas en el texto y fueron incluidas en la bibliografía.",
         c="Texto redactado a partir del requisito de la sección 3.1.2 del manual. El modelo oficial (Anexo B) no viene en el PDF del manual que tengo: compáralo con el formulario de la UTEC antes de firmar.")
-    D.P("[COMPLETAR: declarar aquí si alguna parte se elaboró en coautoría o con herramientas de terceros. Por ejemplo, el sistema de recolección por cinemática inversa usado como línea base, el controlador de marcha de Unitree o la asistencia de inteligencia artificial en la redacción.]")
+    D.P("[COMPLETAR: declarar aquí si alguna parte se elaboró en coautoría o con herramientas de terceros. Por ejemplo, el sistema de recolección por cinemática inversa usado como línea base o el controlador de marcha de Unitree.]")
     D.P("Firma: ______________________________        Fecha: ____ / ____ / ________").paragraph_format.space_before = Cm(2)
-    pre("ACTA DE EVALUACIÓN"); D.P("[COMPLETAR: insertar el acta del Anexo C del manual. No se considera en la numeración.]")
-    pre("AGRADECIMIENTOS"); D.P("[COMPLETAR: los redacta Pablo.]")
+    D.section(fmt="lowerRoman", first_blank=True)  # manual 3.1.3: el acta no se numera ni se cuenta
+    pre("ACTA DE EVALUACIÓN", False); D.P("[COMPLETAR: insertar el acta del Anexo C del manual. No se considera en la numeración.]")
+    D.section(fmt="lowerRoman", start=3); pre("AGRADECIMIENTOS", False); D.P("[COMPLETAR: los redacta Pablo.]")
     import cap5; pre("RESUMEN"); D.P(cap5.RESUMEN)
     D.P("**Palabras clave:** cosecha robótica; robot humanoide; aprendizaje por refuerzo profundo; mano robótica; simulación.")
     pre("ABSTRACT"); D.P(cap5.ABSTRACT); D.P("**Keywords:** robotic harvesting; humanoid robot; deep reinforcement learning; robotic hand; simulation.")
@@ -71,10 +83,10 @@ def preliminares(D, entries):
     pre("ÍNDICE DE TABLAS"); D.index("T", entries)
     pre("ÍNDICE DE FIGURAS"); D.index("F", entries)
     pre("GLOSARIO DE ABREVIATURAS")
-    for a, b in (("DRL", "Aprendizaje por refuerzo profundo (*Deep Reinforcement Learning*)"), ("FAO", "Organización de las Naciones Unidas para la Alimentación y la Agricultura"),
-        ("GPU", "Unidad de procesamiento gráfico (*Graphics Processing Unit*)"), ("IA", "Inteligencia artificial"), ("LLM", "Modelo de lenguaje de gran escala (*Large Language Model*)"),
-        ("MDP", "Proceso de decisión de Markov (*Markov Decision Process*)"), ("ODS", "Objetivos de Desarrollo Sostenible"), ("PD", "Control proporcional-derivativo"),
-        ("PPO", "*Proximal Policy Optimization*"), ("ROS 2", "*Robot Operating System 2*"), ("SAC", "*Soft Actor-Critic*"), ("TD3", "*Twin Delayed Deep Deterministic Policy Gradient*"), ("UTEC", "Universidad Tecnológica del Uruguay")):
+    for a, b in (("DRL", "Aprendizaje por refuerzo profundo (*Deep Reinforcement Learning*)"), ("ELU", "Unidad lineal exponencial (*Exponential Linear Unit*)"), ("FAO", "Organización de las Naciones Unidas para la Alimentación y la Agricultura"),
+        ("GAE", "Estimación generalizada de la ventaja (*Generalized Advantage Estimation*)"), ("GPU", "Unidad de procesamiento gráfico (*Graphics Processing Unit*)"), ("IA", "Inteligencia artificial"), ("IK", "Cinemática inversa (*Inverse Kinematics*)"), ("IVA", "Impuesto al Valor Agregado"), ("KL", "Divergencia de Kullback-Leibler"), ("LLM", "Modelo de lenguaje de gran escala (*Large Language Model*)"),
+        ("MDP", "Proceso de decisión de Markov (*Markov Decision Process*)"), ("NFU", "*National Farmers' Union*"), ("NIST", "*National Institute of Standards and Technology*"), ("ODS", "Objetivos de Desarrollo Sostenible"), ("PD", "Control proporcional-derivativo"),
+        ("PPO", "*Proximal Policy Optimization*"), ("ROS 2", "*Robot Operating System 2*"), ("SAC", "*Soft Actor-Critic*"), ("SysML", "Lenguaje de modelado de sistemas (*Systems Modeling Language*)"), ("TD3", "*Twin Delayed Deep Deterministic Policy Gradient*"), ("USD", "Dólares estadounidenses"), ("UTE", "Administración Nacional de Usinas y Trasmisiones Eléctricas"), ("UTEC", "Universidad Tecnológica del Uruguay")):
         D.P(f"**{a}:** {b}.", style="Tesis Primero")
 
 def capitulo1(D):
@@ -83,18 +95,25 @@ def capitulo1(D):
     for p in tramo(D, "PLANTEAMIENTO DEL PROBLEMA", "OBJETIVOS"):
         t = markup(p).strip()
         if not t: continue
+        if t.startswith("Desde el punto de vista ingenieril"): D.P(VIABLE, c="Párrafo nuevo (30/12/2026): hace explícitos la factibilidad, la vulnerabilidad y el valor teórico que pide el ítem B.1.3 de la rúbrica. No agrega datos que no estén en el resto de la tesis.")
         c = None
         for i, (a, b, mot) in enumerate(CAMBIOS):
             if a in t: t = t.replace(a, b); usados.add(i); c = (c + "\n\n" if c else "") + f"Cambio en este párrafo. Antes: «{a}». Motivo: {mot}"
         D.P(t, c=c, style="Tesis Cita" if t.startswith("La tecnología puede curar") else None)
     assert len(usados) == len(CAMBIOS), usados
     obj = [markup(p).strip() for p in tramo(D, "OBJETIVOS", "ANTECEDENTES")]; obj = [x for x in obj if x]
+    for a, b in OBJ:
+        assert sum(a in x for x in obj) == 1; obj = [x.replace(a, b) for x in obj]
     D.H(2, "OBJETIVOS"); D.H(3, "Objetivo General"); D.P(obj[1])
-    D.H(3, "Objetivos Específicos"); D.L(obj[3:], num=True)
+    D.H(3, "Objetivos Específicos"); i4, i5 = (next(i for i, x in enumerate(obj[3:]) if w in x) for w in ("por ejemplo", "al menos algunos"))
+    D.L(obj[3:], num=True, c={i4: "Sugerencia, sin aplicar: quitar «por ejemplo» y «etc.» y dejar la lista cerrada. Un objetivo abierto no permite verificar si se cumplió. Conviene consultarlo con los tutores.",
+        i5: "Sugerencia, sin aplicar: cambiar «al menos algunos escenarios de prueba» por «escenarios de prueba». Conviene consultarlo con los tutores."})
+    D.P("El título y los objetivos conservan la formulación del anteproyecto. Durante el desarrollo, el alcance se precisó en dos aspectos. El aprendizaje por refuerzo quedó concentrado en la aproximación de un solo brazo, el derecho, y las demás fases se resolvieron con rutinas programadas. El quinto objetivo, a su vez, extiende al robot real lo que el objetivo general plantea en simulación. La {S:alcance} detalla ambas cuestiones.",
+        c="En los objetivos solo se quitaron dos comas (general y quinto). Las demás sugerencias están en comentarios sobre la carátula y los objetivos 4 y 5.")
     D.H(2, "ALCANCE Y LIMITACIONES", "alcance")
     D.P("Cosechar una manzana con un robot humanoide involucra percepción, equilibrio, movimiento del brazo, contacto y transporte. Este trabajo no desarrolla todos esos componentes desde cero. En esta sección se delimita qué se construyó, qué se tomó de terceros y qué no permiten afirmar los resultados.")
     D.H(3, "Alcance")
-    D.P("La tarea estudiada es la cosecha de una manzana por vez con el brazo y la mano derechos del Unitree G1. Comienza con la fruta colgada del árbol y termina cuando esta queda depositada en un canasto. Los tres movimientos centrales son la aproximación, el agarre y el desprendimiento, y el sistema final los resuelve de manera híbrida ({F:act}). Por ese motivo se lo denomina *sistema híbrido*:",
+    D.P("La tarea estudiada es la cosecha de una manzana por vez con el brazo y la mano derechos del Unitree G1. Comienza con la fruta colgada del árbol y termina cuando esta queda depositada en una canasta. Los tres movimientos centrales son la aproximación, el agarre y el desprendimiento, y el sistema final los resuelve de manera híbrida ({F:act}). Los diagramas de esta tesis siguen, de forma simplificada, la notación SysML (Object Management Group [OMG], 2024). Por ese motivo se lo denomina *sistema híbrido*:",
         c="El anteproyecto preveía un agente por fase. El sistema vigente usa RL solo en la aproximación y al ubicar la palma sobre la canasta. Configuración: logs/v7_work/frozen_h5.")
     D.L(["La **aproximación** la ejecuta una política entrenada mediante aprendizaje por refuerzo profundo, que comanda las siete articulaciones del brazo. La orientación de la cintura y la dirección de llegada se eligen antes del movimiento, a partir de un mapa construido con ejecuciones de esa misma política. Mientras el brazo avanza, la posición recordada de la fruta se corrige con el desplazamiento que el robot estima de su propio cuerpo.",
          "El **agarre** y el **desprendimiento** se resuelven con rutinas programadas. El cierre de los dedos se regula con dos señales de contacto: la presión medida por la mano y el atraso de cada articulación respecto de su posición deseada. También se entrenaron agentes para el agarre, pero no superaron a la rutina programada, por lo que no integran el sistema final.",
@@ -118,7 +137,7 @@ def capitulo1(D):
          "**El desprendimiento se modeló con datos de otra variedad.** La resistencia del pedúnculo sigue las mediciones de Li et al. (2016) sobre manzanas Gala, en ramas cortadas. Otra variedad o grado de madurez puede exigir una fuerza distinta. Tampoco se ensayó el sistema contra un pedúnculo real.",
          "**Parte de la percepción se supone.** La cámara simulada entrega una posición y un tamaño con error, pero no se simuló el reconocimiento de la fruta en la imagen. La canasta ocupa un lugar conocido al comenzar.",
          "**Los escenarios son acotados.** No se consideraron el follaje denso, el viento, la lluvia ni la operación prolongada en un huerto."],
-        c="Daño: Pablo propone como argumento las ganancias internas de los dedos. Se deja como hipótesis porque en la simulación vigente la fuerza máxima de un eslabón sobre la fruta superó 24,33 N en 114 de 240 árboles y 11,23 N en 228 (columna apple_force_max_N de bench/doc_hyb_bal.csv). Puede deberse al modelo rígido, pero no permite concluir ausencia de daño.\n\nFollaje, viento y lluvia: confirmar que ninguna escena final los incluye como factor evaluado.")
+        c="Daño: Pablo propone como argumento las ganancias internas de los dedos. Se deja como hipótesis porque en la simulación vigente la fuerza máxima de un eslabón sobre la fruta superó 24,33 N en 189 de 400 árboles y 11,23 N en 379 (columna apple_force_max_N de bench/doc_hyb_bal.csv). Puede deberse al modelo rígido, pero no permite concluir ausencia de daño.\n\nFollaje, viento y lluvia: confirmar que ninguna escena final los incluye como factor evaluado.")
 
 def capitulo2(D):
     D.chapter(2, "CAPÍTULO 2. MARCO TEÓRICO")
@@ -130,33 +149,33 @@ def capitulo2(D):
     D.H(3, "Sistemas de Cosecha Robótica")
     D.P("Birrell et al. (2020) desarrollaron Vegebot, un robot para cosechar lechuga iceberg, un cultivo que se daña con facilidad. El sistema combina dos redes neuronales, que localizan y clasifican las plantas, con un efector final diseñado a medida y un control que detecta el suelo por realimentación de fuerza ({F:vegebot}). En las pruebas de campo separó 31 de las 32 lechugas intentadas. El éxito de cosecha fue del 88 %, con un ciclo medio de 31,7 s y una tasa de daño del 38 %.",
         c="Cifras verificadas en el artículo (tabla de resultados de campo): 32 intentadas, 31 separadas, 88 %, 31,7 s, 38 %.")
-    D.FIG("vegebot", FIG + "veg-000.png", 13.5, "Procesos de entrenamiento y funcionamiento de Vegebot. Los procesos clave se muestran en verde. Reproducido de Birrell et al. (2020, Fig. 4). CC BY.")
+    D.FIG("vegebot", FIG + "veg-000.png", 13.5, "Procesos de entrenamiento y funcionamiento de Vegebot. Los procesos clave se muestran en verde. Reproducido de Birrell et al. (2020, Fig. 4). CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).")
     D.P("De este trabajo interesan dos aspectos. El primero es metodológico: los autores informaron por separado el éxito, el tiempo de ciclo y el daño, y mostraron que un sistema puede separar casi todos los productos y aun así dañar una parte importante. El segundo es el costo de la especialización, ya que un efector diseñado para la lechuga no se traslada a otro cultivo sin un rediseño. Esta tesis adopta la posición opuesta, con un robot y una mano de propósito general, y asume a cambio un control más complejo.")
     D.P("Munn (2026) abordó otra dificultad: un huerto real solo está disponible unas semanas al año y no permite repetir un ensayo. Su propuesta, OrchardBench, es un banco de pruebas de manzanos simulados con ramas flexibles, frutos que se desprenden bajo carga y follaje móvil. El controlador analítico de referencia tuvo éxito en cerca del 40 % de los frutos detectados. Esta tesis comparte la idea de evaluar sobre árboles aleatorizados y reproducibles, aunque con un árbol más simple. Las tasas no son comparables de forma directa, porque difieren el robot, la percepción y la dificultad de la escena.",
         c="Referencia nueva, posterior al anteproyecto. arXiv:2607.06337, leída. Es una prepublicación, sin revisión por pares.")
     D.H(3, "Sujeción y Desprendimiento de la Fruta")
     D.P("Li et al. (2026) diseñaron un efector subactuado de tres dedos, con acoplamiento rígido-flexible, para cosechar manzanas sin dañarlas. Mediante ensayos de compresión sobre manzanas Red Fuji determinaron una fuerza mínima de daño de 24,33 N. A partir de ese dato limitaron a 24 N la fuerza de los dedos distales. El efector envolvió el fruto en 1,30 s de media, con un error porcentual absoluto medio del 5,98 % entre la fuerza simulada y la medida. La {F:ensayos} muestra las curvas de fuerza de esos ensayos.",
         c="Verificado en el artículo. El umbral de 24,33 N corresponde a la región superior del fruto.")
-    D.FIG("ensayos", "image10.png", 14.5, "Ensayos de laboratorio de un efector de tres dedos: (a-c) fuerza de contacto entre las falanges proximal (PPRS), media (MPRS) y distal (DPRS) de un dedo y manzanas pequeñas, medianas y grandes; (d-f) posturas envolventes al completar el agarre. Adaptado de Li et al. (2026, Fig. 14). CC BY 4.0.")
+    D.FIG("ensayos", "image10.png", 14.5, "Ensayos de laboratorio de un efector de tres dedos: (a-c) fuerza de contacto entre las falanges proximal (PPRS), media (MPRS) y distal (DPRS) de un dedo y manzanas pequeñas, medianas y grandes; (d-f) posturas envolventes al completar el agarre. Adaptado de Li et al. (2026, Fig. 14). CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).")
     D.P("Este antecedente aporta el umbral de daño de referencia que se utiliza en la {S:dano}. También es la configuración más cercana a la mano Dex3-1, que tiene tres dedos. La diferencia es relevante: aquel efector se construyó para distribuir la fuerza sobre la manzana, mientras que la Dex3-1 es una mano de uso general con superficies más rígidas.",
         c="«Superficies más rígidas»: afirmación cualitativa. Confirmar con la hoja de datos de la Dex3-1 o quitarla.")
     D.P("Zhuang et al. (2023) estudiaron el mismo problema desde el control. Representaron la fruta con el modelo viscoelástico de Burgers y diseñaron un control de impedancia cuyos parámetros se ajustan durante la sujeción ({F:impedancia}). Su trabajo indica que la rigidez aparente del fruto cambia a lo largo del agarre, por lo que una ley de parámetros fijos no responde igual en todas sus etapas.")
-    D.FIG("impedancia", "image9.png", 11.5, "Estructura del sistema de control de impedancia basado en fuerza. Adaptado de Zhuang et al. (2023, Fig. 6). CC BY 4.0.")
+    D.FIG("impedancia", "image9.png", 11.5, "Estructura del sistema de control de impedancia basado en fuerza. Adaptado de Zhuang et al. (2023, Fig. 6). CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).")
     D.P("Zhao et al. (2024) se ocuparon de lo que ocurre cuando la fuerza no alcanza. Entrenaron clasificadores para reconocer tres estados (sin contacto, agarre estable y deslizamiento) en una mano de cinco dedos con sensores triaxiales. Con 130.000 registros, su mejor modelo alcanzó una exactitud del 99,6 % en los tipos de agarre conocidos y superior al 72,0 % en los no vistos, con 4,14 ms por predicción ({F:deslizamiento}). El descenso entre ambos valores muestra que un detector táctil aprendido depende de los agarres con que se entrenó. En esta tesis no se implementó un clasificador de este tipo: el tacto se utiliza para detectar el contacto y regular el cierre de los dedos.",
-        c="Cambio respecto del anteproyecto, que anunciaba un «módulo de detección de deslizamiento». No forma parte del sistema final. Las observaciones de deslizamiento sí se usaron en los agentes de agarre entrenados. Confirmar.\n\nFigura con derechos de IEEE: hace falta permiso para reproducirla o reemplazarla por un esquema propio.")
-    D.FIG("deslizamiento", "image7.png", 9, "Tipos de agarre y visualización del estado de agarre en una mano de cinco dedos. Adaptado de Zhao et al. (2024, Fig. 1). © 2024 IEEE.")
+        c="Cambio respecto del anteproyecto, que anunciaba un «módulo de detección de deslizamiento». No forma parte del sistema final. Las observaciones de deslizamiento sí se usaron en los agentes de agarre entrenados. Confirmar.\n\nLa figura original (© IEEE) se reemplazó por un esquema propio el 30/12/2026.")
+    D.FIG("deslizamiento", FIG + "act_deslizamiento.png", 12, "Reconocimiento del estado del agarre a partir de sensores de fuerza. Notación SysML. Elaboración propia, a partir de Zhao et al. (2024).")
     D.P("Jain et al. (2026) aplicaron el aprendizaje por refuerzo a la fase de desprendimiento, con la manzana ya sujeta. Identificaron los parámetros de un simulador a partir de una maqueta de rama y entrenaron la política con PPO. Al transferirla sin ajustes a esa maqueta, desprendió la fruta en el 71 % de los ensayos sin romper la unión de la rama. La política entrenada con una aleatorización más amplia obtuvo un 70 %, una diferencia que los autores consideran estadísticamente indistinguible.",
         c="Referencia nueva, arXiv:2612.03552 (2/12/2026), leída. Es el antecedente más cercano: PPO, manzana, simulación a maqueta. Prepublicación, sin revisión por pares.")
     D.P("Ese trabajo es el más cercano a esta tesis y, a la vez, su complemento. Los autores partieron de un agarre ya resuelto y aprendieron a desprender. Aquí se aprendió a llegar al fruto y el desprendimiento se programó. Ambos utilizaron una maqueta para la validación física, y Jain et al. (2026) advierten que sus uniones magnéticas no se debilitan al flexionarse como lo hace la zona de abscisión. Esa advertencia se aplica también a la maqueta empleada en esta tesis, cuyas manzanas colgaban de imanes.")
     D.H(3, "Políticas Entrenadas en Simulación y Transferidas al Robot")
     D.P("Andrychowicz et al. (2020) entrenaron en simulación una política para reorientar un objeto con una mano Shadow de 24 grados de libertad. Utilizaron PPO y aleatorizaron tanto las propiedades físicas como la apariencia de las imágenes. La política se transfirió a la mano real sin entrenamiento adicional ({F:dactyl}). El resultado mostró que una manipulación con contactos complejos puede aprenderse sin derivar a mano un modelo de esos contactos. Los autores prescindieron de los sensores táctiles porque su ruido era difícil de simular, una dificultad que esta tesis también enfrenta.",
         c="Verificado: el artículo explica que no entregó a la política las lecturas táctiles por su ruido dependiente del estado, difícil de modelar.")
-    D.FIG("dactyl", "image8.png", 9.5, "Arquitectura del sistema Dactyl para manipulación diestra con transferencia de simulación a realidad. Reproducido de Andrychowicz et al. (2020, Fig. 2).")
+    D.FIG("dactyl", "image8.png", 9.5, "Arquitectura del sistema Dactyl para manipulación diestra con transferencia de simulación a realidad. Reproducido de Andrychowicz et al. (2020, Fig. 2). CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/).")
     D.P("Xu et al. (2025) trabajaron sobre el mismo robot Unitree G1 y examinaron cómo ponderar los términos de la recompensa. Propusieron dos capas: una evalúa la tarea principal y la otra ajusta en línea los pesos de los objetivos secundarios ({F:capas}). En simulación, la precisión de seguimiento mejoró un 7,58 % en el tren superior y un 10,30 % en el inferior respecto de una recompensa estática. En esta tesis se optó por pesos fijos dentro de cada entrenamiento, que se revisaron entre una versión y la siguiente. La alternativa es más simple de interpretar, pero traslada el ajuste al diseñador.",
         c="Cambio respecto del anteproyecto, que proponía una ponderación jerárquica y adaptativa. En AppleArmPose v1-v6.5 los términos de currículo solo registran métricas (envs/apple_arm_pose_env_cfg.py). Confirmar que v5 no agrega rampas de pesos.")
-    D.FIG("capas", "image4.png", 12.5, "Marco de aprendizaje por refuerzo con recompensas de dos niveles. Adaptado de Xu et al. (2025, Fig. 3). CC BY 4.0.")
+    D.FIG("capas", "image4.png", 12.5, "Marco de aprendizaje por refuerzo con recompensas de dos niveles. Adaptado de Xu et al. (2025, Fig. 3). CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).")
     D.P("He et al. (2025), también sobre el G1, propusieron ASAP para reducir la diferencia entre el simulador y el robot. Primero entrenaron una política en simulación. Luego registraron su ejecución real y ajustaron una red que corrige las acciones para que el simulador reproduzca lo observado. Por último, reentrenaron la política en ese simulador corregido ({F:asap}).")
-    D.FIG("asap", "image5.png", 14, "Etapas del método ASAP: (a) entrenamiento previo y registro de trayectorias reales; (b) entrenamiento del modelo de acción delta; (c) ajuste fino de la política en el simulador corregido; (d) despliegue en el robot. Adaptado de He et al. (2025, Fig. 2).")
+    D.FIG("asap", FIG + "act_asap.png", 15.2, "Etapas del método ASAP. Notación SysML. Elaboración propia, a partir de He et al. (2025).")
     D.P("El recorrido de esta tesis tiene la misma forma general: simulación, prueba física, corrección del simulador y nuevo entrenamiento. La diferencia está en el tercer paso. En ASAP la corrección la aprende una red a partir de trayectorias reales. Aquí la realizó el diseñador, que interpretó registros y notas de las pruebas para modificar el árbol, los límites articulares y las condiciones de entrenamiento. Además, el ciclo quedó abierto, porque no se efectuó una segunda validación física.")
     D.H(3, "Contraste de los Antecedentes")
     D.P("La {T:contraste} resume los trabajos anteriores. Ninguno reúne las cuatro condiciones de esta tesis: un humanoide, una mano de propósito general, una política aprendida y la cosecha completa hasta el depósito.")
@@ -208,7 +227,7 @@ def capitulo2(D):
     D.FIG("margen", FIG + "margen_fuerza.png", 12, "Fuerza normal mínima por dedo para no deslizar, según la flexión del pedúnculo y dos coeficientes de fricción ilustrativos. Cálculo propio con las Ecuaciones (2.1) y (2.3), $s=1$, y los umbrales de Li et al. (2016) y Li et al. (2026).")
     D.P("De la {E:minima} se desprende además que la caída de un fruto no revela por sí sola cuánta fuerza se aplicó. Un agarre puede fallar porque la fuerza es baja, porque la fricción es escasa o porque los dedos quedaron mal ubicados. Distinguir esas causas requiere medir la fuerza.")
     D.H(3, "La Mano Dex3-1 y la Percepción Táctil", "mano")
-    D.P("La Unitree Dex3-1 tiene tres dedos y siete grados de libertad: tres en el pulgar, dos en el índice y dos en el medio. Incorpora 33 sensores de presión distribuidos en su superficie (Unitree Robotics, s.f.-a). El robot G1 que la sostiene cuenta además con una cámara de profundidad y un lídar (Unitree Robotics, s.f.-b).")
+    D.P("La Unitree Dex3-1 tiene tres dedos y siete grados de libertad: tres en el pulgar, dos en el índice y dos en el medio. Incorpora 33 sensores de presión distribuidos en su superficie (Unitree Robotics, s.f.-b). El robot G1 que la sostiene cuenta además con una cámara de profundidad y un lídar (Unitree Robotics, s.f.-a).")
     D.P("La visión y el tacto aportan información distinta. La cámara localiza la manzana a distancia, pero pierde utilidad cuando el brazo y la mano la ocultan, que es justo cuando comienza el contacto. A partir de ese momento, solo el tacto y la posición de los dedos informan lo que ocurre. Yamaguchi y Atkeson (2019) describen dos usos frecuentes de esa información: evaluar si el agarre se logró y aumentar la fuerza cuando se detecta un deslizamiento.")
     D.P("La tecnología del sensor condiciona lo que puede medirse. Los sensores ópticos triaxiales estiman tanto la fuerza normal como la tangencial, lo que permite anticipar el deslizamiento (Yussof et al., 2010). Los basados en visión neuromórfica alcanzan un error cuadrático medio inferior a 0,1 en la estimación de fuerza (Baghaei Naeini, 2020). Los sensores de presión, como los de la Dex3-1, solo responden a la componente normal. Permiten reconocer que hubo contacto y estimar su intensidad, pero no miden de manera directa la fuerza que precede al deslizamiento.",
         c="Baghaei Naeini informa «mean squared error of less than 0.1N»: un error cuadrático medio debería estar en N². Se omite la unidad por esa inconsistencia de la fuente. Este dato era el que el anteproyecto daba sin cita (pendiente 3 de la guía).\n\nYussof et al.: verificado que el sensor es óptico y de tres ejes.")
@@ -243,7 +262,7 @@ def capitulo2(D):
     D.H(4, "Elección del algoritmo")
     D.P("Tres algoritmos son habituales en control continuo. TD3 (Fujimoto et al., 2018) y SAC (Haarnoja et al., 2018) reutilizan experiencias almacenadas, por lo que aprenden con menos interacciones. PPO (Schulman et al., 2017) descarta los datos después de cada actualización. A cambio, limita cuánto puede cambiar la política por vez mediante el objetivo")
     D.EQ("ppo", r"L(\theta)=E_t\left[\text{min}\left(\rho_t(\theta)\hat{A}_t,\ \text{clip}(\rho_t(\theta),1-\epsilon,1+\epsilon)\hat{A}_t\right)\right],")
-    D.P("donde $\\rho_t$ es el cociente entre la probabilidad de la acción según la política nueva y la anterior, $\\hat{A}_t$ estima cuánto mejor que lo esperado resultó esa acción y $\\epsilon$ fija el margen de cambio. Cuando el cociente sale del intervalo $[1-\\epsilon,1+\\epsilon]$ en el sentido que mejora el objetivo, el término deja de crecer y desaparece el incentivo para alejarse más ({F:clip}).")
+    D.P("donde $\\rho_t$ es el cociente entre la probabilidad de la acción según la política nueva y la anterior, $\\hat{A}_t$ estima cuánto mejor que lo esperado resultó esa acción y $\\epsilon$ fija el margen de cambio. Esa ventaja se calcula mediante la *estimación generalizada de la ventaja* (GAE), cuyo parámetro λ regula cuánto se confía en las recompensas observadas y cuánto en la predicción del crítico (Schulman et al., 2015). Cuando el cociente sale del intervalo $[1-\\epsilon,1+\\epsilon]$ en el sentido que mejora el objetivo, el término deja de crecer y desaparece el incentivo para alejarse más ({F:clip}).")
     D.FIG("clip", FIG + "ppo_recorte.png", 14, "Efecto del recorte de PPO sobre un término del objetivo: (a) acción con ventaja positiva, (b) con ventaja negativa; $\\epsilon=0{,}2$. El punto indica la política anterior. Elaboración propia, a partir de Schulman et al. (2017).")
     D.P("La menor eficiencia de PPO importa poco si las interacciones son baratas. Con miles de robots simulados a la vez en una GPU, Rudin et al. (2022) entrenaron con este algoritmo políticas de marcha en minutos. Esa facilidad para aprovechar entornos paralelos es el criterio por el que se adoptó PPO en esta tesis.",
         c="PPO: envs/agents/rsl_rl_ppo_cfg.py (biblioteca rsl_rl, 4096 entornos).")
@@ -265,8 +284,8 @@ def capitulo2(D):
         ["Aproximación", "Fase en la que la mano se desplaza desde su posición inicial hasta la manzana."],
         ["Árbol", "Unidad de análisis de la evaluación: una escena generada, con su tronco, sus manzanas y una de ellas como objetivo."],
         ["Banco de pruebas", "Conjunto fijo y reproducible de árboles sobre el que se evalúan los sistemas. Equivale a *benchmark*."],
-        ["Cosecha", "Tarea completa, desde la manzana colgada hasta la manzana depositada en el canasto."],
-        ["Desprendimiento", "Fase en la que se gira y se tira de la manzana hasta separarla del árbol."],
+        ["Cosecha", "Tarea completa, desde la manzana colgada hasta la manzana depositada en la canasta."],
+        ["Desprendimiento", "Fase en la que se inclina la manzana y se tira de ella hasta separarla del árbol."],
         ["Entrenamiento", "Ejecución completa del algoritmo de aprendizaje, desde sus pesos iniciales hasta la política resultante."],
         ["Episodio", "Secuencia de interacciones desde el estado inicial hasta el éxito, la falla o el límite de tiempo."],
         ["Fuerza de contacto", "Fuerza entre un eslabón de la mano y la manzana, en newtons."],
@@ -277,7 +296,7 @@ def capitulo2(D):
         ["Percepción táctil", "Información sobre el contacto entre la mano y la manzana. Puede provenir de sensores de presión o del atraso de los dedos respecto de su posición deseada."],
         ["Política", "Función que asigna una acción a cada observación. En esta tesis es una red neuronal."],
         ["Sistema híbrido", "Sistema final de esta tesis: aproximación aprendida, con agarre, desprendimiento y transporte programados."],
-        ["Sistema ik", "Sistema de referencia, cuya aproximación se calcula mediante cinemática inversa, como en el control original del laboratorio."],
+        ["Sistema IK", "Sistema de referencia, cuya aproximación se calcula mediante cinemática inversa, como en el control original del laboratorio."],
       ], [4.0, 11.5], "Nota. Elaboración propia.")
 
     D.H(2, "MANEJO DE LAS VARIABLES", "variables")
@@ -300,7 +319,7 @@ def capitulo2(D):
       ], [2.7, 4.8, 8.0], "Nota. Elaboración propia. La fuerza máxima es un indicador de riesgo y no una medida de daño ({S:dano}).".replace("{S:dano}", "{S:dano}"))
     D.d.paragraphs[-1]
     D.P("Usar los mismos árboles para dos sistemas permite una comparación pareada: se observa en cuáles tuvo éxito uno y falló el otro. De ese modo, la dificultad de cada escena afecta a ambos por igual. Cuando entre dos sistemas cambia más de un factor, la diferencia se atribuye al conjunto y no a uno de ellos.",
-        c="En el banco final, el sistema híbrido y el sistema ik comparten cierre, desprendimiento y transporte; difieren en la aproximación completa (movimiento, corrección del balanceo y traslado).")
+        c="En el banco final, el sistema híbrido y el sistema IK comparten cierre, desprendimiento y transporte; difieren en la aproximación completa (movimiento, corrección del balanceo y traslado).")
     D.P("El anteproyecto incluía otras dos variables independientes: la presencia de lecturas táctiles en las observaciones y el algoritmo de aprendizaje. Ninguna se conservó como factor de comparación. Todas las políticas de las versiones comparadas se entrenaron con PPO, por lo que no se evalúa si otro algoritmo habría dado mejores resultados.")
     D.P("Respecto del tacto, la experiencia llevó a distinguir dos fases. Una política de aproximación entrenada con lecturas táctiles funcionó en simulación, pero no en el robot, donde los sensores de presión de la mano resultaron poco confiables. Por ese motivo, que se detalla en la {S:evotacto}, el tacto se retiró de la aproximación. En el agarre, en cambio, la percepción táctil no es opcional: sin una señal de contacto, el cierre dependería solo del tiempo o de una posición fija, y no podría adaptarse al tamaño de la fruta ni limitar la fuerza. Se la mantuvo, por lo tanto, en todas las variantes de agarre propias, mediante la presión, el atraso de los dedos o ambas.")
 
@@ -313,10 +332,21 @@ def esqueleto(D):
     cap3_control.arquitectura(D); cap3_control.seguridad(D); cap3_control.evolucion(D)
     M.pruebas(D)
     import cap4_resultados as R; R.resultados(D)
-    D.chapter("5", "CONCLUSIONES"); import cap5; cap5.conclusiones(D)
+    import cap5; cap5.conclusiones(D)
     import cap6; cap6.recomendaciones(D)
 
 NUEVAS = [
+ "Connor, R. J. (1987). Sample size for testing differences in proportions for the paired-sample design. *Biometrics*, *43*(1), 207–211. https://doi.org/10.2307/2531961",
+ "National Institute of Standards and Technology (NIST). (2012). *NIST/SEMATECH e-Handbook of statistical methods*. https://doi.org/10.18434/M32189",
+ "Anthropic. (2026a). *Claude Code* [Software]. https://github.com/anthropics/claude-code",
+ "Pereira, P. (2026). *dex3_rl_manipulation* [Repositorio de código]. GitHub. https://github.com/PabloKevin/dex3_rl_manipulation",
+ "Ansel, J., Yang, E., He, H., Gimelshein, N., Jain, A., Voznesensky, M., Bao, B., Bell, P., Berard, D., Burovski, E., Chauhan, G., Chourdia, A., Constable, W., Desmaison, A., DeVito, Z., Ellison, E., Feng, W., Gong, J., Gschwind, M., … Chintala, S. (2024). PyTorch 2: Faster machine learning through dynamic Python bytecode transformation and graph compilation. *Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2*, 929–947. https://doi.org/10.1145/3620665.3640366",
+ "NVIDIA. (s.f.). *Isaac Sim documentation* (versión 5.1.0). Recuperado el 30 de diciembre de 2026, de https://docs.isaacsim.omniverse.nvidia.com/5.1.0/index.html",
+ "Object Management Group (OMG). (2024). *OMG Systems Modeling Language (OMG SysML), version 1.7*. https://www.omg.org/spec/SysML/1.7",
+ "RealSense. (2025). *D400 series product family datasheet* (rev. 021). https://dev.realsenseai.com/docs/intel-realsense-d400-series-product-family-datasheet",
+ "Robinson, I., Robicheaux, P., Popov, M., Ramanan, D., & Peri, N. (2025). *RF-DETR: Neural architecture search for real-time detection transformers* (arXiv:2511.09554). arXiv. https://arxiv.org/abs/2511.09554",
+ "Schulman, J., Moritz, P., Levine, S., Jordan, M., & Abbeel, P. (2015). *High-dimensional continuous control using generalized advantage estimation* (arXiv:1506.02438). arXiv. https://arxiv.org/abs/1506.02438",
+ "Schwarke, C., Mittal, M., Rudin, N., Hoeller, D., & Hutter, M. (2025). *RSL-RL: A learning library for robotics research* (arXiv:2509.10771). arXiv. https://arxiv.org/abs/2509.10771",
  "Uruguay. (2025). *Decreto n.º 339/025: Fijación de tarifas de UTE. Enero 2026*. IMPO. https://www.impo.com.uy/bases/decretos/339-2025",
  "Krueger, E., Gehrke, O., Cravetz, M., Sytsma, M., Hemming, J., & Davidson, J. R. (2025). Detecting apple abscission during robotic harvesting with force and pressure sensing. *IFAC-PapersOnLine*, *59*(23), 419–424. https://doi.org/10.1016/j.ifacol.2025.11.824",
  "Szeliski, R. (2022). *Computer vision: Algorithms and applications* (2.ª ed.). Springer. https://doi.org/10.1007/978-3-030-34372-9",
@@ -331,6 +361,15 @@ NUEVAS = [
  "Todorov, E., Erez, T., & Tassa, Y. (2012). MuJoCo: A physics engine for model-based control. *2012 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)*, 5026–5033. https://doi.org/10.1109/IROS.2012.6386109",
 ]
 FUERA = ("Dukor", "Zhu, M.")  # no citadas
+def apa(t):
+    """Ajustes de estilo APA 7 sobre las referencias heredadas del anteproyecto."""
+    if t.startswith(("Amodei", "Anthropic", "National Farmers", "León XIV")): t = re.sub(r"Recuperado el [^h]*? de (\d{4}),? de (\*?)(?=https?:)", r"\2", t)  # páginas estables: sin fecha de recuperación
+    t = t.replace("Anthropic. (2026, 5 de marzo)", "Anthropic. (2026b, 5 de marzo)")
+    t = re.sub(r"(Recuperado el \d+ de \w+ de \d{4}),? de", r"\1, de", t)
+    for a, b in (("(13 de febrero de 2021)", "(2021, 13 de febrero)"), ("EL PAÍS", "El País"), ("2nd ed.", "2.ª ed."), ("Proyecto Final de tecnólogo", "Proyecto final de tecnólogo")): t = t.replace(a, b)
+    if t.startswith("Unitree"): t = t.replace("s.f.-a", "s.f.-X").replace("s.f.-b", "s.f.-a").replace("s.f.-X", "s.f.-b")
+    if t.startswith("Zhao, C."): t = re.sub(r"\*?En \*?(2024 8th.*?\(ACAIT\))\*? \(pp\. (.*?)\)\. IEEE\.", r"*\1*, \2.", t)
+    return t
 def bibliografia(D):
     import unicodedata
     D.chapter("B", "BIBLIOGRAFÍA"); k = [e for e in D.src if e.tag == qn("w:p")]
@@ -339,6 +378,7 @@ def bibliografia(D):
         t = markup(e).strip()
         if plain(e).strip() == "ANEXOS": break
         if t and not t.lstrip("*").startswith(FUERA): R.append(t.replace("under different grasp types En 2024", "under different grasp types. En 2024").replace("5ª ed.", "6.ª ed."))
+    R = [apa(t) for t in R]
     R += NUEVAS; nk = lambda s: unicodedata.normalize("NFD", s.replace("*", "")).encode("ascii", "ignore").decode().lower()
     for t in sorted(R, key=nk): D.P(t, style="Tesis Referencia")
     D.refs = R
@@ -350,4 +390,6 @@ def construir(out, labels=None, pages=None, entries=None):
     D = Tesis(HERE + "/base_anteproyecto.docx", pages); D.labels = labels if labels is not None else type("X", (dict,), {"get": lambda s, k, d=None: "0.0"})()
     caratula(D); preliminares(D, entries or []); capitulo1(D); capitulo2(D); esqueleto(D); bibliografia(D); anexos(D)
     D.d.core_properties.title = "Control del tren superior de un robot humanoide con manos hábiles y sensorizadas para la cosecha de manzanas mediante aprendizaje por refuerzo profundo"; D.d.core_properties.author = "Pablo Kevin Pereira Pérez"; D.d.core_properties.language = "es-UY"
+    x = etree.tostring(D.d.element).decode()  # las imágenes del anteproyecto que ya no se usan no deben viajar en el archivo
+    for r in [k for k, v in D.d.part.rels.items() if v.reltype.endswith("/image") and f'"{k}"' not in x]: del D.d.part.rels[r]
     D.d.save(out); return D

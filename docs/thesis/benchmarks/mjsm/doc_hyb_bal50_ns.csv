@@ -239,3 +239,163 @@ arc_deg,arc_yaw,break_cause,carry_v_p90,close_all,close_off_cm,close_pad_sum,clo
 ,,2,,,,,,,,,13,0,1,deposited,1.5,37.2,,3.0,0,approach,knocked off the tree in the approach,,0.0,,,,,25,1,3.18,1,0.4
 75.0,30.0,0,0.187,1,6.0,1.2,3.0,2.9,1.6,-6.2,14,0,1,deposited,,,59.0,2.8,0,release,"released, but NOT in the basket",0.3,22.26,1.63,1.92,2.5,0,25,0,34.94,1,5.7
 75.0,0.0,2,0.174,1,2.7,12.7,2.72,2.9,3.3,0.0,15,0,1,deposited,,,8.8,4.4,1,,deposited,0.4,15.71,1.63,2.66,2.3,1,25,1,35.68,1,4.6
+75.0,60.0,2,0.206,1,1.3,18.1,2.2,2.9,4.2,-15.0,0,0,1,deposited,,,9.3,4.7,1,,deposited,3.2,0.0,1.17,0.98,0.0,1,27,1,27.24,1,4.5
+75.0,60.0,1,,1,1.3,3.7,1.94,,,,1,0,1,deposited,,,,5.7,0,detach,the apple slipped out during the detach,,0.0,1.24,1.28,1.1,1,27,1,23.74,1,4.1
+75.0,0.0,1,0.195,1,4.4,12.2,1.88,,,,2,0,1,deposited,,,,26.5,0,return,dropped on the way to the basket (return),,0.0,7.14,7.08,2.5,0,27,1,42.26,2,5.7
+75.0,60.0,0,0.482,1,3.4,7.5,2.08,,,,3,0,0,nothing in the hand after the pull,,,,6.0,0,return,dropped on the way to the basket (return),,0.0,1.7,1.53,2.5,0,27,0,17.56,1,3.2
+0.0,0.0,0,,1,2.6,12.8,2.62,,,,4,0,1,deposited,,,,3.7,0,detach,the apple slipped out during the detach,,0.0,1.88,2.6,2.5,0,27,0,26.04,1,4.2
+75.0,-60.0,2,0.19,1,1.0,17.9,1.92,2.9,3.3,-15.0,5,0,0,dropped on the way to the basket (to_dep),,,8.8,6.2,1,,deposited,0.7,0.0,1.57,1.79,1.3,1,27,1,33.86,1,4.4
+,,0,,,,,,,,,6,0,0,dropped on the way to the basket (deposit),,,,24.5,0,approach,the hand ended 11.5 cm from the apple goal (timeout),,0.0,16.09,15.24,,,27,0,37.98,2,5.2
+75.0,-60.0,1,0.171,1,2.2,6.5,2.54,,,,7,0,0,nothing in the hand after the pull,,,,5.7,0,return,dropped on the way to the basket (return),,14.98,1.5,1.45,2.3,1,27,1,21.74,1,3.1
+,,2,,,,,,,,,8,0,1,deposited,-8.4,51.7,,2.9,0,ready,knocked off the tree in the approach,,0.0,,,,,27,1,2.34,1,0.3
+75.0,60.0,0,0.164,1,2.9,11.1,2.48,,,,9,0,0,the apple slipped out during the detach,,,,2.1,0,return,dropped on the way to the basket (return),,8.62,2.0,1.99,0.9,1,27,0,18.38,1,3.1
+75.0,60.0,2,,1,3.8,3.1,2.56,,,,10,0,1,deposited,,,,3.2,0,detach,the apple slipped out during the detach,,0.0,1.47,1.46,2.5,0,27,1,18.2,1,2.5
+75.0,-60.0,2,,1,1.9,14.3,1.84,,,,11,0,1,deposited,,,,3.9,0,detach,the apple slipped out during the detach,,0.0,1.94,1.89,2.5,0,27,1,23.62,1,3.9
+0.0,0.0,2,,1,4.1,6.9,2.46,,,,12,0,0,dropped on the way to the basket (to_dep),,,,5.4,0,detach,the apple slipped out during the detach,,0.0,3.78,4.02,2.5,0,27,1,29.82,1,4.6
+75.0,60.0,2,0.184,1,2.8,10.6,2.52,2.9,2.8,0.0,13,0,0,nothing between the fingers after the close,,,9.0,4.6,1,,deposited,0.5,7.7,1.2,1.3,0.3,1,27,1,34.5,1,5.1
+,,0,,,,,,,,,14,0,0,nothing between the fingers after the close,,,,66.5,0,approach,the hand ended 43.0 cm from the apple goal (timeout),,0.0,43.03,43.01,,,27,0,20.68,1,3.3
+75.0,-60.0,2,0.183,1,1.6,20.4,2.44,3.0,2.4,-6.9,15,0,1,deposited,,,8.7,4.8,1,,deposited,3.3,10.88,1.71,1.71,1.2,1,27,1,34.8,1,4.2
+45.0,60.0,1,0.187,1,0.6,15.3,1.58,2.9,5.5,-10.0,0,0,1,deposited,,,9.7,7.4,1,,deposited,1.1,25.28,1.88,2.62,2.5,0,28,1,27.78,1,3.8
+75.0,60.0,1,0.182,1,0.9,8.9,2.34,2.9,0.5,0.0,1,0,1,deposited,,,7.9,4.1,1,,deposited,0.9,0.0,1.86,1.95,2.5,0,28,1,34.08,1,4.4
+75.0,-60.0,1,0.179,1,1.7,26.3,1.92,2.9,3.2,0.0,2,0,1,deposited,,,6.6,6.9,1,,deposited,0.1,0.0,0.93,0.83,2.5,0,28,1,33.78,1,4.6
+75.0,-60.0,0,0.253,1,2.0,3.4,2.54,,,,3,0,0,nothing in the hand after the pull,,,,5.3,0,return,dropped on the way to the basket (return),,0.0,1.02,1.13,2.5,0,28,0,22.0,1,3.7
+0.0,0.0,1,0.185,1,0.6,18.0,1.56,2.9,4.4,-15.0,4,0,0,the apple slipped out during the detach,,,8.8,3.3,1,,deposited,1.1,0.0,1.6,1.17,0.0,1,28,1,37.08,1,4.9
+,,2,,,,,,,,,5,0,1,deposited,-0.1,34.9,,4.6,0,approach,knocked off the tree in the approach,,0.0,,,,,28,1,8.56,1,1.3
+75.0,60.0,1,0.727,1,0.7,12.4,1.98,,,,6,0,0,dropped on the way to the basket (deposit),,,,24.4,0,return,dropped on the way to the basket (return),,284.18,1.32,1.18,0.0,1,28,1,17.96,1,3.1
+0.0,0.0,1,0.173,1,1.2,19.4,1.64,3.0,2.7,0.0,7,0,0,the apple slipped out during the detach,,,7.6,4.6,1,,deposited,0.2,0.0,0.69,0.5,0.0,1,28,1,35.52,1,5.7
+,,2,,,,,,,,,8,0,0,the apple slipped out during the detach,4.6,62.5,,7.8,0,pregrasp,knocked off the tree in the approach,,15.78,6.95,6.8,,,28,1,30.3,2,4.3
+45.0,60.0,2,0.177,1,2.8,14.8,1.66,3.0,4.4,-15.0,9,0,1,deposited,,,9.0,3.7,1,,deposited,0.9,0.0,2.08,2.18,2.5,0,28,1,36.16,1,5.7
+75.0,-60.0,2,0.183,1,2.0,21.2,1.94,2.9,1.8,-5.0,10,0,1,deposited,,,8.6,3.7,1,,deposited,1.5,0.0,1.84,1.73,0.0,1,28,1,33.22,1,4.4
+75.0,60.0,1,,1,1.7,22.0,2.66,,,,11,0,0,nothing in the hand after the pull,,,,1.9,0,detach,the apple slipped out during the detach,,13.19,0.95,0.98,1.8,1,28,1,21.74,1,3.6
+0.0,0.0,2,,1,5.2,0.0,1.64,,,,12,0,1,deposited,,,,5.1,0,detach,the apple slipped out during the detach,,0.0,1.8,1.93,2.5,0,28,1,21.9,1,3.0
+75.0,60.0,0,0.18,1,3.8,3.9,1.98,,,,13,0,1,deposited,,,,2.8,0,return,dropped on the way to the basket (return),,0.0,1.2,1.19,2.2,1,28,0,20.74,1,3.5
+75.0,-60.0,2,0.174,1,1.1,15.6,1.76,3.0,3.1,-5.0,14,0,0,dropped on the way to the basket (deposit),,,8.1,5.1,1,,deposited,0.3,0.0,1.67,1.65,0.0,1,28,1,32.9,1,4.3
+0.0,0.0,1,0.172,1,0.8,18.1,1.7,2.9,4.8,-15.0,15,0,1,deposited,,,7.9,2.6,1,,deposited,0.4,0.0,1.8,1.78,0.8,1,28,1,36.76,1,5.8
+0.0,0.0,1,0.17,1,0.2,14.2,1.7,2.9,3.9,0.0,0,0,1,deposited,,,8.4,5.0,1,,deposited,0.3,0.0,1.62,1.89,0.0,1,29,1,33.44,1,5.5
+75.0,-60.0,0,0.102,1,3.1,12.7,2.62,,,,1,0,0,done,,,,1.8,0,return,dropped on the way to the basket (return),,0.0,1.87,2.03,2.5,0,29,0,19.88,1,3.1
+,,0,,,,,,,,,2,0,1,deposited,,,,32.3,0,approach,the hand ended 20.9 cm from the apple goal (timeout),,0.0,20.94,20.53,,,29,0,18.24,1,2.4
+45.0,60.0,1,0.179,1,1.7,21.4,1.76,3.0,4.5,0.0,3,0,1,deposited,,,8.4,8.9,1,,deposited,0.2,0.0,1.9,1.76,0.0,1,29,1,33.04,1,4.6
+,,2,,,,,,,,,4,0,0,nothing between the fingers after the close,2.9,52.5,,3.6,0,pregrasp,knocked off the tree in the approach,,0.0,3.58,3.48,,,29,1,8.8,1,1.5
+75.0,60.0,2,0.177,1,0.7,9.8,1.7,3.0,3.8,-15.0,5,0,1,deposited,,,9.2,3.1,1,,deposited,2.2,0.0,1.85,1.5,0.0,1,29,1,34.12,1,5.5
+60.0,60.0,0,0.466,1,1.1,20.5,1.72,,,,6,0,0,dropped on the way to the basket (to_dep),,,,5.7,0,return,dropped on the way to the basket (return),,0.0,1.64,1.69,2.1,1,29,0,17.48,1,3.1
+,,1,,,,,,,,,7,0,1,deposited,4.0,24.7,,3.0,0,approach,knocked off the tree in the approach,,0.0,,,,,29,1,2.74,1,0.4
+0.0,0.0,2,0.161,1,2.9,13.1,1.78,2.9,10.0,5.0,8,0,1,deposited,,,9.7,18.4,1,,deposited,1.6,0.0,3.44,3.48,2.5,0,29,1,42.14,1,6.5
+75.0,-60.0,2,0.297,1,0.8,11.9,1.72,2.9,0.2,-15.0,9,0,0,nothing between the fingers after the close,,,8.4,16.3,1,,deposited,2.0,0.0,1.8,1.74,2.5,0,29,1,35.72,1,5.3
+75.0,-60.0,2,,1,2.3,15.1,1.7,,,,10,0,1,deposited,,,,4.8,0,detach,the apple slipped out during the detach,,0.0,3.13,2.99,0.0,1,29,1,27.72,1,4.7
+75.0,-60.0,0,,1,2.5,14.9,1.76,,,,11,0,1,deposited,,,,3.8,0,detach,the apple slipped out during the detach,,0.0,1.42,1.43,1.5,1,29,0,19.68,1,2.8
+75.0,60.0,2,0.18,1,0.3,12.6,1.62,3.0,5.9,-15.0,12,0,1,deposited,,,8.5,5.0,1,,deposited,0.7,9.24,1.91,1.89,0.4,1,29,1,30.04,1,4.4
+75.0,-60.0,1,0.195,1,2.5,7.4,2.46,3.0,2.3,-15.0,13,0,0,nothing in the hand after the pull,,,8.2,5.8,1,,deposited,0.6,17.58,1.62,2.1,2.5,0,29,1,32.32,1,4.7
+75.0,60.0,2,0.222,1,0.9,22.3,1.7,3.0,3.2,-15.0,14,0,1,deposited,,,7.8,4.6,1,,deposited,3.3,0.0,0.24,0.21,0.0,1,29,1,27.7,1,3.8
+75.0,60.0,2,0.203,1,0.6,24.3,1.6,3.0,4.5,-15.0,15,0,1,deposited,,,8.1,4.4,1,,deposited,0.5,0.0,1.07,1.6,0.0,1,29,1,34.3,1,4.9
+0.0,0.0,1,0.184,1,1.2,25.8,1.84,2.9,4.4,-15.0,0,0,0,nothing in the hand after the pull,,,7.8,3.3,1,,deposited,0.6,0.0,1.71,1.58,0.0,1,30,1,34.16,1,5.5
+75.0,60.0,2,0.203,1,1.0,24.2,1.72,3.0,11.4,7.5,1,0,0,nothing in the hand after the pull,,,200.7,25.7,0,release,"released, but NOT in the basket",2.0,0.0,1.44,1.47,0.0,1,30,1,32.76,1,5.4
+75.0,60.0,2,0.204,1,2.1,19.0,2.34,2.9,2.2,-15.0,2,0,0,knocked off the tree in the approach,,,9.7,7.4,1,,deposited,2.5,6.46,7.61,6.04,2.4,1,30,1,56.7,2,8.0
+75.0,60.0,1,0.172,1,1.1,24.3,1.8,3.0,4.3,-4.9,3,0,0,nothing in the hand after the pull,,,8.3,4.6,1,,deposited,0.2,10.75,1.65,1.73,0.0,1,30,1,30.86,1,3.2
+0.0,0.0,2,0.086,1,4.2,6.3,2.42,59.2,4.7,-15.0,4,0,0,knocked off the tree in the approach,,,48.4,4.1,0,release,"released, but NOT in the basket",0.4,0.0,4.0,4.45,2.5,0,30,1,44.48,1,6.6
+75.0,-60.0,0,,1,1.8,18.8,1.76,,,,5,0,1,deposited,,,,3.6,0,detach,the apple slipped out during the detach,,3.97,1.37,1.21,0.8,1,30,0,21.3,1,3.5
+75.0,-60.0,2,0.202,1,0.8,20.0,2.98,3.0,2.4,-15.0,6,0,0,done,,,9.0,11.8,1,,deposited,0.4,0.0,1.87,1.89,0.0,1,30,1,35.04,1,4.7
+75.0,-60.0,0,0.662,1,6.0,13.8,1.9,,,,7,0,0,knocked off the tree in the approach,,,,22.6,0,check,nothing in the hand after the pull,,28.03,2.42,3.7,2.5,0,30,0,25.08,1,3.6
+75.0,60.0,1,0.178,1,3.0,14.0,1.66,3.0,7.9,-5.0,8,0,0,knocked off the tree in the approach,,,8.9,8.7,1,,deposited,0.5,0.0,1.02,1.12,2.5,0,30,1,41.78,1,5.3
+0.0,0.0,1,0.148,1,1.7,23.5,1.88,3.0,2.9,-15.0,9,0,0,the apple slipped out during the detach,,,8.5,3.1,1,,deposited,0.8,0.0,1.96,1.88,0.0,1,30,1,35.84,1,5.1
+0.0,0.0,1,0.169,1,1.2,13.4,1.66,2.8,2.7,-5.0,10,0,0,the apple slipped out during the detach,,,7.9,2.9,1,,deposited,0.9,4.41,1.23,0.34,2.3,1,30,1,33.04,1,5.2
+60.0,60.0,0,,1,6.4,13.2,2.46,,,,11,0,1,deposited,,,,4.4,0,detach,the apple slipped out during the detach,,0.0,1.33,1.47,2.5,0,30,0,18.36,1,3.3
+75.0,60.0,1,0.13,1,1.8,24.0,1.88,,0.4,0.0,12,0,0,nothing in the hand after the pull,,,,2.8,0,to_dep,dropped on the way to the basket (to_dep),0.4,0.0,1.48,1.36,0.0,1,30,1,29.34,1,4.0
+,,1,,,,,,,,,13,0,0,nothing between the fingers after the close,4.3,38.8,,29.3,0,approach,knocked off the tree in the approach,,0.0,,,,,30,1,3.8,1,0.5
+,,1,,,,,,,,,14,0,0,dropped on the way to the basket (to_dep),4.5,30.9,,17.0,0,approach,knocked off the tree in the approach,,0.0,,,,,30,1,8.84,1,1.6
+,,2,,,,,,,,,15,0,0,knocked off the tree in the approach,0.6,60.1,,2.6,0,approach,knocked off the tree in the approach,,0.0,,,,,30,1,3.2,1,0.5
+75.0,60.0,0,0.323,1,2.1,16.4,1.86,,,,0,0,0,the apple slipped out during the detach,,,,2.7,0,return,dropped on the way to the basket (return),,0.79,1.93,1.85,1.0,1,38,0,19.36,1,2.7
+,,0,,,,,,,,,1,0,0,the apple slipped out during the detach,,,,32.5,0,approach,the hand ended 23.0 cm from the apple goal (timeout),,0.0,22.25,22.33,,,38,0,35.52,2,4.9
+75.0,-60.0,0,,1,2.9,12.0,2.58,,,,2,0,0,nothing in the hand after the pull,,,,3.5,0,detach,the apple slipped out during the detach,,0.0,1.22,1.23,2.5,0,38,0,22.22,1,3.3
+75.0,-30.0,2,0.366,1,2.0,6.7,1.82,,,,3,0,0,nothing in the hand after the pull,,,,3.3,0,check,nothing in the hand after the pull,,0.0,1.59,1.56,2.5,0,38,1,20.82,1,2.4
+75.0,-60.0,2,0.185,1,0.6,23.0,1.7,3.0,0.2,-7.5,4,0,1,deposited,,,8.7,3.3,1,,deposited,1.1,0.0,1.41,1.46,0.4,1,38,1,32.5,1,5.5
+45.0,60.0,2,0.186,1,1.6,17.5,1.62,2.9,5.0,-15.0,5,0,1,deposited,,,8.5,5.4,1,,deposited,1.2,0.0,1.4,1.49,0.0,1,38,1,32.74,1,4.5
+75.0,-60.0,2,0.186,1,2.1,18.9,1.82,2.8,6.1,-5.0,6,0,1,deposited,,,8.2,8.6,1,,deposited,1.4,0.0,1.79,2.05,0.0,1,38,1,32.82,1,5.0
+75.0,-60.0,2,0.373,1,5.4,7.2,2.66,,,,7,0,1,deposited,,,,5.0,0,return,dropped on the way to the basket (return),,0.0,3.33,3.59,2.5,0,38,1,25.32,1,3.5
+45.0,60.0,1,0.199,1,1.3,12.2,1.76,3.0,4.3,-15.0,8,0,1,deposited,,,8.3,3.3,1,,deposited,0.6,0.0,1.72,1.68,0.5,1,38,1,30.58,1,5.2
+75.0,60.0,0,0.327,1,1.1,25.8,1.8,,,,9,0,0,the apple slipped out during the detach,,,,7.3,0,return,dropped on the way to the basket (return),,0.0,1.34,1.48,0.0,1,38,0,17.6,1,2.7
+75.0,60.0,1,,1,5.8,2.8,2.62,,,,10,0,1,deposited,,,,2.4,0,detach,the apple slipped out during the detach,,70.58,1.53,1.49,1.5,1,38,1,21.58,1,3.5
+0.0,0.0,1,0.198,1,0.7,18.0,1.56,2.9,5.3,-15.0,11,0,0,nothing between the fingers after the close,,,8.1,5.9,1,,deposited,3.5,0.0,1.54,1.57,1.5,1,38,1,26.76,1,4.4
+75.0,60.0,0,0.48,1,0.3,25.5,2.42,,,,12,0,1,deposited,,,,8.3,0,return,dropped on the way to the basket (return),,0.0,1.81,2.57,0.0,1,38,0,20.02,1,3.1
+75.0,-60.0,2,0.18,1,0.9,20.6,1.74,2.9,0.0,-15.0,13,0,1,deposited,,,7.3,3.6,1,,deposited,2.2,0.0,1.55,1.64,0.0,1,38,1,32.94,1,4.3
+0.0,0.0,1,0.182,1,1.2,24.8,1.66,3.0,3.5,-15.0,14,0,0,the apple slipped out during the detach,,,8.7,2.8,1,,deposited,0.5,0.0,0.81,1.09,0.0,1,38,1,36.14,1,5.8
+75.0,60.0,0,,1,3.2,10.5,2.62,,,,15,0,1,deposited,,,,2.5,0,detach,the apple slipped out during the detach,,14.97,1.5,1.5,0.0,1,38,0,19.34,1,3.1
+75.0,60.0,2,0.178,1,1.6,15.6,2.04,2.9,3.9,-10.0,0,0,0,nothing in the hand after the pull,,,8.9,4.0,1,,deposited,0.5,0.0,1.52,1.46,2.5,0,39,1,33.74,1,4.4
+75.0,-60.0,1,0.028,1,1.9,15.4,2.04,,,,1,0,0,the apple slipped out during the detach,,,,13.3,0,return,dropped on the way to the basket (return),,39.79,1.11,1.15,2.5,0,39,1,38.04,2,6.4
+75.0,-60.0,1,0.31,1,0.6,18.3,2.12,,,,2,0,0,nothing in the hand after the pull,,,,3.8,0,return,dropped on the way to the basket (return),,10.74,1.33,1.43,0.0,1,39,1,18.92,1,2.6
+75.0,0.0,0,,1,3.0,12.6,2.02,,,,3,0,1,deposited,,,,5.7,0,detach,the apple slipped out during the detach,,9.43,1.69,1.68,0.9,1,39,0,20.68,1,3.1
+,,0,,,,,,,,,4,0,0,dropped on the way to the basket (to_dep),,,,27.5,0,approach,the hand ended 8.7 cm from the apple goal (timeout),,0.0,6.34,7.37,,,39,0,33.36,2,4.8
+0.0,0.0,1,0.181,1,1.1,17.9,1.62,2.9,3.6,-15.0,5,0,0,the apple slipped out during the detach,,,7.7,4.2,1,,deposited,2.3,0.0,0.81,0.87,1.0,1,39,1,35.44,1,4.6
+,,1,,1,10.9,0.0,3.04,,,,6,0,0,nothing between the fingers after the close,,,,32.9,0,grasp,nothing between the fingers after the close,,0.0,2.14,10.61,2.5,0,39,1,24.94,1,3.3
+,,0,,,,,,,,,7,0,1,deposited,,,,26.8,0,approach,the hand ended 7.9 cm from the apple goal (timeout),,0.0,5.14,7.47,,,39,0,34.4,2,5.7
+75.0,60.0,2,0.197,1,1.7,17.1,1.66,2.9,3.1,0.0,8,0,0,nothing in the hand after the pull,,,7.7,4.6,1,,deposited,0.9,0.0,1.49,1.66,0.3,1,39,1,27.02,1,4.2
+,,2,,,,,,,,,9,0,0,knocked off the tree in the approach,1.4,51.0,,2.8,0,approach,knocked off the tree in the approach,,0.0,,,,,39,1,3.2,1,0.5
+75.0,60.0,2,0.174,1,0.8,17.6,2.1,2.9,4.3,-5.0,10,0,1,deposited,,,10.2,6.3,1,,deposited,3.2,0.0,1.27,1.4,0.0,1,39,1,34.48,1,4.4
+75.0,60.0,2,0.175,1,1.4,17.0,2.0,2.9,2.7,-5.0,11,0,1,deposited,,,8.7,3.7,1,,deposited,0.8,0.0,1.27,1.13,1.3,1,39,1,33.12,1,4.2
+75.0,30.0,2,0.199,1,1.6,22.4,1.82,3.0,4.5,-15.0,12,0,1,deposited,,,8.9,4.9,1,,deposited,2.6,0.0,1.32,1.31,2.5,0,39,1,41.34,1,5.6
+,,0,,,,,,,,,13,0,0,nothing between the fingers after the close,,,,34.0,0,approach,the hand ended 13.2 cm from the apple goal (timeout),,0.0,14.98,16.2,,,39,0,36.08,2,5.0
+0.0,0.0,1,0.171,1,2.7,14.1,2.56,2.8,4.5,-5.0,14,0,0,dropped on the way to the basket (deposit),,,8.9,3.4,1,,deposited,0.9,9.95,1.09,1.8,0.0,1,39,1,33.76,1,5.5
+,,0,,,,,,,,,15,0,1,deposited,,,,52.6,0,approach,the hand ended 31.1 cm from the apple goal (timeout),,0.0,31.08,31.44,,,39,0,20.94,1,2.8
+0.0,0.0,0,,1,3.0,16.2,1.64,,,,0,0,1,deposited,,,,3.5,0,detach,the apple slipped out during the detach,,0.0,1.75,1.78,2.5,0,40,0,25.64,1,3.9
+75.0,60.0,2,0.186,1,0.3,14.0,1.72,2.9,8.2,0.0,1,0,1,deposited,,,8.2,7.6,1,,deposited,0.7,0.0,1.07,1.19,0.0,1,40,1,30.46,1,4.0
+75.0,60.0,2,0.187,1,2.8,12.1,2.48,2.9,4.6,-15.0,2,0,0,dropped on the way to the basket (deposit),,,9.5,3.4,1,,deposited,0.5,0.0,1.43,1.25,0.4,1,40,1,32.02,1,4.8
+75.0,60.0,2,0.18,1,0.2,19.5,1.72,3.0,6.3,-5.0,3,0,0,dropped on the way to the basket (deposit),,,8.5,7.0,1,,deposited,1.2,0.0,1.15,1.39,0.2,1,40,1,32.44,1,4.4
+75.0,60.0,2,0.191,1,0.2,18.9,1.54,2.9,8.9,-2.5,4,0,1,deposited,,,7.3,11.1,1,,deposited,0.7,0.0,1.55,1.34,2.5,0,40,1,31.6,1,5.1
+0.0,0.0,1,0.165,1,1.4,20.5,1.74,3.0,4.1,0.0,5,0,0,the apple slipped out during the detach,,,7.9,3.2,1,,deposited,0.3,0.0,1.59,1.55,1.4,1,40,1,36.9,1,6.0
+75.0,-60.0,0,0.389,1,0.7,26.5,1.72,,,,6,0,1,deposited,,,,7.0,0,return,dropped on the way to the basket (return),,0.0,2.24,2.15,0.0,1,40,0,24.64,1,3.7
+75.0,0.0,2,0.216,1,1.2,13.5,1.82,2.9,8.5,-10.0,7,0,1,deposited,,,9.1,12.5,1,,deposited,2.7,0.0,0.95,0.68,2.5,0,40,1,41.0,1,6.4
+75.0,60.0,1,0.195,1,2.4,18.1,2.62,2.9,8.4,0.0,8,0,0,dropped on the way to the basket (deposit),,,8.5,10.7,1,,deposited,0.6,31.21,1.73,2.59,1.6,1,40,1,29.86,1,4.0
+75.0,60.0,1,0.186,1,1.0,15.9,2.22,2.9,4.0,-15.0,9,0,0,nothing in the hand after the pull,,,9.4,5.8,1,,deposited,1.8,17.09,1.35,1.6,2.5,0,40,1,37.68,1,5.0
+75.0,-60.0,2,0.174,1,1.9,8.3,2.56,3.0,2.1,0.0,10,0,0,dropped on the way to the basket (deposit),,,8.1,4.9,1,,deposited,1.6,31.35,1.51,2.33,2.5,0,40,1,33.58,1,5.2
+,,0,,,,,,,,,11,0,0,the apple slipped out during the detach,,,,31.9,0,approach,the hand ended 10.0 cm from the apple goal (timeout),,0.0,9.98,10.08,,,40,0,18.96,1,2.8
+75.0,60.0,2,0.182,1,1.6,17.6,2.12,2.9,2.6,0.0,12,0,1,deposited,,,7.9,4.2,1,,deposited,0.9,0.0,1.52,1.57,2.1,1,40,1,37.1,1,5.0
+0.0,0.0,1,0.181,1,1.3,23.2,2.4,3.0,3.6,-15.0,13,0,0,the apple slipped out during the detach,,,8.4,3.5,1,,deposited,0.9,0.0,1.51,1.6,2.5,0,40,1,37.64,1,5.2
+75.0,60.0,2,0.193,1,1.7,15.3,1.72,2.9,1.8,-15.0,14,0,1,deposited,,,8.7,3.6,1,,deposited,0.1,0.0,1.62,1.68,0.8,1,40,1,31.5,1,4.9
+,,0,,,,,,,,,15,0,1,deposited,,,,25.3,0,approach,the hand ended 6.1 cm from the apple goal (timeout),,0.0,8.29,7.4,,,40,0,34.96,2,5.6
+75.0,60.0,2,0.226,1,1.0,21.3,1.84,2.9,3.5,-15.0,0,0,1,deposited,,,8.2,4.0,1,,deposited,0.2,6.22,1.77,1.71,2.5,1,44,1,28.62,1,4.5
+75.0,-30.0,1,0.169,1,0.4,14.3,1.9,2.9,2.2,0.0,1,0,1,deposited,,,6.8,2.9,1,,deposited,1.0,9.11,1.48,1.59,1.6,1,44,1,34.7,1,5.4
+75.0,60.0,2,0.207,1,0.5,12.0,1.56,2.9,2.9,-15.0,2,0,0,nothing in the hand after the pull,,,9.5,5.2,1,,deposited,0.6,43.82,1.9,1.82,2.5,0,44,1,35.84,1,4.1
+75.0,-60.0,2,0.209,1,1.7,10.1,2.34,3.0,3.4,-15.0,3,0,1,deposited,,,9.7,5.7,1,,deposited,2.6,0.0,1.69,1.66,2.5,0,44,1,36.0,1,4.7
+75.0,60.0,2,0.194,1,1.0,25.4,1.84,2.9,0.9,-15.0,4,0,0,nothing in the hand after the pull,,,9.6,2.8,1,,deposited,0.6,2.17,1.56,1.96,2.5,0,44,1,27.44,1,3.4
+0.0,0.0,1,0.187,1,1.1,18.7,1.62,2.9,5.9,-10.0,5,0,0,nothing between the fingers after the close,,,9.0,6.1,1,,deposited,2.9,0.0,1.74,1.89,0.9,1,44,1,27.52,1,4.5
+75.0,60.0,2,0.219,1,2.7,23.6,2.62,2.9,3.4,-15.0,6,0,1,deposited,,,10.1,6.7,1,,deposited,2.6,30.7,1.57,1.55,1.5,1,44,1,28.44,1,4.0
+75.0,-60.0,2,0.189,1,0.5,19.9,1.94,2.9,0.0,-15.0,7,0,1,deposited,,,9.1,4.6,1,,deposited,1.8,0.0,1.45,1.74,0.5,1,44,1,32.58,1,4.1
+0.0,0.0,1,0.171,1,3.2,14.4,1.78,3.0,4.7,-15.0,8,0,1,deposited,,,8.8,3.5,1,,deposited,0.4,0.0,2.32,2.06,2.5,0,44,1,35.42,1,5.4
+75.0,60.0,0,,1,2.2,14.5,2.48,,,,9,0,0,the apple slipped out during the detach,,,,3.3,0,detach,the apple slipped out during the detach,,0.0,1.9,1.82,2.5,0,44,0,18.26,1,3.1
+75.0,60.0,1,,1,4.5,7.6,2.72,,,,10,0,1,deposited,,,,2.6,0,detach,the apple slipped out during the detach,,9.86,1.83,1.84,2.5,0,44,1,21.78,1,2.9
+60.0,60.0,2,0.203,1,0.6,17.2,2.0,2.9,5.4,-15.0,11,0,1,deposited,,,9.8,7.4,1,,deposited,3.7,21.33,1.29,1.53,0.0,1,44,1,28.96,1,4.7
+75.0,60.0,0,0.588,1,0.9,19.1,1.62,,,,12,0,0,done,,,,7.1,0,return,dropped on the way to the basket (return),,7.1,1.58,1.46,0.0,1,44,0,18.04,1,3.1
+45.0,-60.0,1,0.534,1,1.9,8.8,2.32,,,,13,0,0,nothing in the hand after the pull,,,,16.1,0,return,dropped on the way to the basket (return),,40.07,1.36,1.73,0.0,1,44,1,21.5,1,3.3
+75.0,60.0,1,0.172,1,1.0,21.8,1.66,2.9,4.3,-5.0,14,0,1,deposited,,,7.7,6.9,1,,deposited,0.4,0.0,1.25,1.21,0.0,1,44,1,37.22,1,5.0
+75.0,60.0,2,0.536,1,0.7,15.8,1.66,,,,15,0,0,nothing in the hand after the pull,,,,5.7,0,return,dropped on the way to the basket (return),,0.0,1.92,2.09,2.4,1,44,1,17.4,1,2.8
+0.0,0.0,1,0.164,1,2.2,22.9,2.08,2.9,3.6,-5.0,0,0,0,the apple slipped out during the detach,,,8.8,3.9,1,,deposited,0.1,0.0,2.19,2.23,2.5,0,45,1,37.0,1,4.9
+75.0,-60.0,0,0.265,1,3.1,15.7,2.68,,,,1,0,1,deposited,,,,6.4,0,return,dropped on the way to the basket (return),,0.0,1.26,1.12,2.5,0,45,0,17.92,1,2.6
+75.0,-60.0,2,0.183,1,0.8,11.7,1.98,3.0,0.3,-15.0,2,0,1,deposited,,,7.7,3.3,1,,deposited,2.2,0.0,1.44,1.36,2.5,0,45,1,31.18,1,4.4
+75.0,60.0,2,0.202,1,1.7,13.1,1.76,3.0,1.3,-15.0,3,0,1,deposited,,,9.6,3.0,1,,deposited,0.5,0.0,0.81,0.6,2.5,0,45,1,28.8,1,4.5
+0.0,0.0,2,0.204,1,1.5,22.9,1.76,2.9,4.1,-15.0,4,0,0,the apple slipped out during the detach,,,8.9,4.4,1,,deposited,3.8,27.99,1.95,2.0,0.0,1,45,1,36.96,1,6.2
+75.0,-60.0,2,0.188,1,2.6,12.6,2.18,2.9,1.4,-15.0,5,0,0,done,,,9.5,2.8,1,,deposited,1.0,0.0,1.5,1.48,2.5,0,45,1,32.74,1,5.1
+,,0,,,,,,,,,6,0,0,the apple slipped out during the detach,,,,24.2,0,approach,the hand ended 10.3 cm from the apple goal (timeout),,0.0,10.35,10.17,,,45,0,19.5,1,2.6
+0.0,0.0,1,0.164,1,0.6,20.0,1.68,3.0,4.3,-5.0,7,0,0,dropped on the way to the basket (to_dep),,,8.4,2.8,1,,deposited,0.4,0.0,1.0,0.94,1.9,1,45,1,33.54,1,5.3
+75.0,-60.0,2,0.186,1,1.1,22.1,1.78,2.9,3.8,0.0,8,0,0,dropped on the way to the basket (deposit),,,7.6,3.4,1,,deposited,0.6,0.0,1.47,1.18,0.0,1,45,1,31.12,1,5.2
+,,2,,,,,,,,,9,0,0,the apple slipped out during the detach,0.8,49.9,,2.8,0,approach,knocked off the tree in the approach,,0.0,,,,,45,1,3.04,1,0.5
+75.0,60.0,2,0.179,1,1.5,18.0,1.7,2.9,2.1,-10.0,10,0,1,deposited,,,8.9,4.5,1,,deposited,1.2,0.0,1.34,1.24,0.0,1,45,1,33.02,1,4.9
+75.0,-30.0,2,0.267,1,0.9,14.2,2.14,2.8,9.5,-7.5,11,0,1,deposited,,,10.4,14.7,1,,deposited,2.9,0.0,1.68,1.86,2.5,0,45,1,41.0,1,4.5
+0.0,0.0,1,0.145,1,2.6,22.1,1.94,,4.6,-15.0,12,0,1,deposited,,,,4.9,0,to_dep,dropped on the way to the basket (to_dep),3.3,0.0,1.73,1.63,0.0,1,45,1,38.56,1,6.4
+,,0,,,,,,,,,13,0,1,deposited,,,,43.5,0,approach,the hand ended 29.0 cm from the apple goal (timeout),,0.0,29.01,28.05,,,45,0,20.94,1,2.9
+75.0,-60.0,2,0.182,1,1.6,17.7,1.98,2.9,2.6,-10.0,14,0,1,deposited,,,9.5,4.1,1,,deposited,1.3,0.0,1.29,1.37,0.9,1,45,1,33.66,1,4.4
+75.0,60.0,2,,1,3.4,12.1,2.48,,,,15,0,1,deposited,,,,3.4,0,detach,the apple slipped out during the detach,,0.0,1.16,1.34,0.6,1,45,1,22.94,1,2.5
+75.0,60.0,2,0.435,1,3.9,10.1,2.4,,,,0,0,0,nothing in the hand after the pull,,,,3.2,0,return,dropped on the way to the basket (return),,0.0,1.69,1.6,2.5,0,46,1,18.74,1,2.7
+75.0,-60.0,0,,1,1.8,15.5,2.02,,,,1,0,0,nothing between the fingers after the close,,,,4.1,0,detach,the apple slipped out during the detach,,0.0,1.46,1.43,0.0,1,46,0,20.28,1,3.0
+75.0,60.0,2,0.172,1,2.7,15.3,2.52,3.0,1.7,0.0,2,0,1,deposited,,,8.8,4.8,1,,deposited,0.4,0.0,0.93,0.93,2.5,0,46,1,36.82,1,5.6
+75.0,60.0,0,,1,3.7,12.9,2.46,,,,3,0,0,the apple slipped out during the detach,,,,5.7,0,detach,the apple slipped out during the detach,,0.0,1.91,1.93,2.5,0,46,0,21.22,1,2.9
+75.0,60.0,2,0.183,1,1.7,13.1,1.96,3.0,4.0,-15.0,4,0,0,nothing between the fingers after the close,,,8.2,5.9,1,,deposited,2.1,0.0,1.47,0.92,0.0,1,46,1,32.8,1,5.3
+75.0,60.0,2,0.2,1,1.1,16.1,1.68,3.0,10.4,10.0,5,0,1,deposited,,,8.5,13.8,1,,deposited,4.0,4.27,2.03,1.93,0.8,1,46,1,34.68,1,4.5
+0.0,0.0,1,0.18,1,2.8,11.1,2.74,3.0,4.1,-15.0,6,0,0,dropped on the way to the basket (deposit),,,9.2,3.1,1,,deposited,0.4,0.0,2.2,2.03,2.5,0,46,1,38.24,1,4.9
+75.0,60.0,2,0.322,1,3.8,12.9,2.0,,,,7,0,0,the hand ended 6.7 cm from the apple goal (timeout),,,,4.0,0,return,dropped on the way to the basket (return),,3.05,4.87,4.7,2.5,0,46,1,25.88,1,3.5
+75.0,60.0,0,,1,3.6,13.2,2.24,,,,8,0,0,nothing in the hand after the pull,,,,28.8,0,detach,the apple slipped out during the detach,,0.0,1.99,2.0,2.5,0,46,0,26.84,1,4.7
+75.0,-60.0,2,,1,4.2,15.8,1.66,,,,9,0,0,nothing between the fingers after the close,,,,4.8,0,detach,the apple slipped out during the detach,,10.84,2.31,2.29,2.5,0,46,1,27.98,1,4.2
+0.0,0.0,1,0.175,1,2.1,11.3,1.98,2.9,3.8,-15.0,10,0,0,dropped on the way to the basket (deposit),,,9.2,3.0,1,,deposited,0.2,0.0,1.48,1.38,2.0,1,46,1,35.58,1,5.4
+75.0,-60.0,2,0.179,1,1.4,15.9,1.92,3.0,1.9,-15.0,11,0,1,deposited,,,8.9,2.1,1,,deposited,0.4,0.0,1.4,1.47,1.9,1,46,1,33.82,1,4.3
+0.0,0.0,1,0.167,1,1.4,20.8,1.86,2.9,5.7,-10.0,12,0,1,deposited,,,10.5,3.2,1,,deposited,0.5,0.0,1.2,1.26,0.4,1,46,1,34.68,1,5.4
+75.0,-60.0,2,0.178,1,1.7,20.8,2.5,3.0,3.3,-15.0,13,0,0,nothing in the hand after the pull,,,10.9,4.2,1,,deposited,3.3,0.0,0.82,0.78,2.5,0,46,1,37.1,1,5.0
+0.0,0.0,1,0.17,1,1.6,15.8,1.8,3.0,2.7,-10.0,14,0,1,deposited,,,7.8,3.9,1,,deposited,0.4,0.0,1.82,1.77,0.0,1,46,1,36.2,1,5.7
+60.0,60.0,2,0.209,1,1.0,32.1,2.22,2.9,5.9,-15.0,15,0,1,deposited,,,9.4,6.8,1,,deposited,1.5,0.0,1.49,1.28,0.0,1,46,1,47.02,2,6.6

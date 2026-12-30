@@ -1,7 +1,7 @@
 """Capítulo 6: recomendaciones y trabajos futuros (borrador)."""
 from cap3_control import FIG
 def recomendaciones(D):
-    D.chapter("6", "RECOMENDACIONES Y TRABAJOS FUTUROS", "trabajos")
+    D.chapter("R", "RECOMENDACIONES Y TRABAJOS FUTUROS", "trabajos")
     D.P("Las propuestas siguientes surgen de las limitaciones encontradas. Se comienza por la visión, cuya mejora se considera prioritaria, y se continúa con los demás puntos.")
     D.P("**Cámaras en las muñecas.** Se consideran esenciales para continuar este trabajo. Una cámara que se desplaza con la mano observa la fruta sin que el brazo se interponga. Esto permitiría cerrar el lazo visual: medir la posición de la manzana durante todo el movimiento y corregir la trayectoria si el viento o una rama la desplazan. La aproximación podría ganar así precisión y tolerancia a los errores de la medición inicial. También haría más útil la repetición del cierre, limitada hoy por una estimación que solo dispone de los codificadores de los dedos ({S:evocierre}).",
         c="Propuesta de Pablo (28/12/2026). El beneficio no se midió: por eso va en condicional. A muy corta distancia, la fruta puede llenar la imagen o quedar por debajo del rango de la cámara de profundidad; conviene elegir el sensor con ese criterio.")

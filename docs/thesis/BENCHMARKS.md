@@ -9,35 +9,39 @@ originals in `logs/v7_work/`. Section numbers in brackets refer to REPORT.md. Sc
 ## CURRENT (2026-12-29): final benches, robot information only
 
 Every decision uses only what the real robot has (`--robot_info 1`), the peduncle follows Li et al. (2016) during the whole
-episode, and a fruit knocked off before the close is a miss. 240 trees (seeds 11-25 x 16); the config was tuned on seeds 31-37.
+episode, and a fruit knocked off before the close is a miss. 400 trees (seeds 11-25, 27-30, 38-40, 44-46 x 16); the config was tuned on seeds 31-37.
 Names: **hybrid** = v6.5 policy + aim map + leg odometry; **ik** = the original IK reach. Same close, tilt and carry in both.
 Frozen code and flags: `logs/v7_work/frozen_h5/`; runner `logs/v7_work/docbench.sh`.
 
 | Bench (Isaac) | Deposited | 95% CI | File |
 |---|---:|---|---|
-| **hybrid, balancing, 100 % force** | **176/240 = 73.3%** | 67.4-78.5% | `bench/doc_hyb_bal.csv` |
-| ik, balancing, 100 % force | 41/240 = 17.1% | 12.8-22.4% | `bench/doc_ik_bal.csv` |
-| hybrid, fixed base, 100 % force | 199/240 = 82.9% | 77.6-87.2% | `bench/doc_hyb_fix.csv` |
-| ik, fixed base, 100 % force | 66/240 = 27.5% | 22.2-33.5% | `bench/doc_ik_fix.csv` |
-| hybrid, balancing, 50 % force | 132/240 = 55.0% | 48.7-61.2% | `bench/doc_hyb_bal50.csv` |
+| **hybrid, balancing, 100 % force** | **287/400 = 71.8%** | 67.1-75.9% | `bench/doc_hyb_bal.csv` |
+| ik, balancing, 100 % force | 75/400 = 18.8% | 15.2-22.9% | `bench/doc_ik_bal.csv` |
+| hybrid, fixed base, 100 % force | 335/400 = 83.8% | 79.8-87.0% | `bench/doc_hyb_fix.csv` |
+| ik, fixed base, 100 % force | 102/400 = 25.5% | 21.5-30.0% | `bench/doc_ik_fix.csv` |
+| hybrid, balancing, 50 % force | 209/400 = 52.3% | 47.4-57.1% | `bench/doc_hyb_bal50.csv` |
 
-| Same five in MuJoCo (`mj_harvest/sm.py`, 240 trees) | Isaac | MuJoCo noslip 5 | MuJoCo raw |
+Extended from 240 to 400 trees on 2026-12-30 (seeds 27-30, 38-40, 44-46; same frozen code) for +-5 points at 95 % (n = 385, worst case).
+Seeds 11-25 oriented earlier design decisions and 27-30 evaluated B9; 38-40 and 44-46 were never used: hybrid 70/96 = 72.9%, ik 18/96.
+First 240 / added 160: 176/111, 41/34, 199/136, 66/36, 132/77. The 240-tree files: `logs/v7_work/backup_240/`.
+
+| Same five in MuJoCo (`mj_harvest/sm.py`, 400 trees) | Isaac | MuJoCo noslip 5 | MuJoCo raw |
 |---|---:|---:|---:|
-| hybrid, balancing | 176 | 176 = 73.3% | 151 = 62.9% |
-| ik, balancing | 41 | 47 = 19.6% | 30 = 12.5% |
-| hybrid, fixed base | 199 | 202 = 84.2% | 175 = 72.9% |
-| ik, fixed base | 66 | 55 = 22.9% | 39 = 16.3% |
-| hybrid, balancing, 50 % force | 132 | 131 = 54.6% | 126 = 52.5% |
+| hybrid, balancing | 287 | 295 = 73.8% | 243 = 60.8% |
+| ik, balancing | 75 | 89 = 22.3% | 52 = 13.0% |
+| hybrid, fixed base | 335 | 332 = 83.0% | 286 = 71.5% |
+| ik, fixed base | 102 | 98 = 24.5% | 67 = 16.8% |
+| hybrid, balancing, 50 % force | 209 | 217 = 54.3% | 205 = 51.3% |
 
-Files `mjsm/doc_*_{ns,raw}.csv`. Noslip 5: no bench differs from Isaac (p >= 0.18). Hybrid > ik, fixed > balancing (hybrid only) and
-100 % > 50 % force hold in both settings; ik fixed vs balancing does not (p = 0.38 / 0.23). Same rate, not the same trees (170/240 agree).
-The fixed-base runs were redone on 2026-12-30: `--fixed_base` first re-pinned the pelvis after each step and gave 0/240 (bench bug);
-it now removes the floating joint. Balancing rows are unaffected (identical rows before and after the change).
+Files `mjsm/doc_*_{ns,raw}.csv`. Noslip 5: no bench differs from Isaac (p >= 0.21). Hybrid > ik, fixed > balancing (hybrid only) and
+100 % > 50 % force hold in both settings; ik fixed vs balancing does not (p = 0.44 / 0.10). Same rate, not the same trees (282/400 agree).
+The fixed-base runs of the first 240 were redone on 2026-12-30: `--fixed_base` first re-pinned the pelvis after each step and gave 0/240 (bench bug);
+it now removes the floating joint.
 
-Hybrid vs ik, paired: balancing 145 gained / 10 lost, p = 7.7e-32; fixed base 141 / 8, p = 1.5e-32 (no odometry involved).
-50 % vs 100 % force (hybrid, balancing): 9 gained / 53 lost, p = 1.1e-8; losses at the detach 17 -> 53; trees over 24.33 N 114 -> 70, over
-11.23 N 228 -> 174; mean carry force (median) 15.9 -> 7.1 N.
-Fixed vs balancing: hybrid 48 / 25, p = 0.0095; ik 48 / 23, p = 0.0041. The reach differs as a whole (motion, sway correction, walking).
+Hybrid vs ik, paired: balancing 231 gained / 19 lost, p = 1.8e-47; fixed base 242 / 9, p = 5.4e-60 (no odometry involved).
+50 % vs 100 % force (hybrid, balancing): 15 gained / 93 lost, p = 6.4e-15; losses at the detach 34 -> 96; trees over 24.33 N 189 -> 117, over
+11.23 N 379 -> 296; mean carry force (median) 15.6 -> 7.0 N.
+Fixed vs balancing: hybrid 81 / 33, p = 8e-6; ik 74 / 47, p = 0.018. The reach differs as a whole (motion, sway correction, walking).
 
 ## Design comparisons (C1-C58) and observations without a bench (O1-O8)
 

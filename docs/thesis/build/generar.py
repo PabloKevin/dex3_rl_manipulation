@@ -20,11 +20,11 @@ for _ in range(4):  # hasta que la numeración de páginas del índice no cambie
         rng = range(1, c1) if pre else range(c1, len(N))
         hit = [i for i in rng if (N[i].startswith(key) if (pre or (k == "H" and l == 1)) else key in N[i])]
         if not hit: print("SIN PÁGINA", t); continue
-        i = hit[0]; pages[b] = ROM[i + 1] if pre else str(i - c1 + 1)
+        i = hit[0]; pages[b] = ("s/n" if key.startswith("actadeeval") else ROM[i + 1] if i < 2 else ROM[i]) if pre else str(i - c1 + 1)
     if pages == prev: break
     src = OUT; D = C.construir(OUT, lab, pages, D.toc)
 else: print("AVISO: la numeración de páginas no se estabilizó")
 with open(os.path.join(C.HERE, "..", "cambios_capitulo1.md"), "w") as f:
-    f.write("# Cambios en el planteamiento del problema\n\nLos objetivos se copiaron sin cambios. Estos son los únicos cambios del planteamiento respecto del anteproyecto corregido.\n")
+    f.write("# Cambios en el planteamiento del problema\n\nEn los objetivos solo se quitaron dos comas (general y quinto). Estos son los cambios del planteamiento respecto del anteproyecto corregido.\n\n## 0\n- **Párrafo agregado:** " + C.VIABLE + "\n")
     for i, (a, b, m) in enumerate(C.CAMBIOS, 1): f.write(f"\n## {i}\n- **Antes:** {a}\n- **Después:** {b}\n- **Motivo:** {m}\n")
 print("ok", len(D.toc), "entradas", final)

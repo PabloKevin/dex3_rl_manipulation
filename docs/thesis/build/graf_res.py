@@ -8,24 +8,24 @@ def L(f): return {(int(r["seed"]), int(r["env"])): r for r in csv.DictReader(ope
 def W(k, n, z=1.96): p = k / n; d = 1 + z * z / n; c = (p + z * z / 2 / n) / d; h = z * sqrt(p * (1 - p) / n + z * z / 4 / n / n) / d; return 100 * p, 100 * (c - h), 100 * (c + h)
 es = lambda x, d=1: f"{int(x * 10**d + .5 + 1e-9) / 10**d:.{d}f}".replace(".", ","); sv = lambda f, n: (f.savefig(f"{O}/{n}.png", dpi=220, bbox_inches="tight", pad_inches=.04), plt.close(f))
 D = L("doc_hyb_bal.csv"); ok = lambda d, ks=None: sum(int(d[k]["deposited"]) for k in (ks or d))
-# 1. sistema híbrido y sistema ik, mismos 240 árboles (la base fija se agrega sola cuando estén los CSV completos)
-R = [(n, f"doc_{q}.csv", c) for n, q, c in (("Híbrido, en equilibrio", "hyb_bal", A), ("ik, en equilibrio", "ik_bal", N), ("Híbrido, base fija", "hyb_fix", A), ("ik, base fija", "ik_fix", N), ("Híbrido, 50 % de fuerza", "hyb_bal50", V))]
-R = [(n, ok(L(q)), c) for n, q, c in R if os.path.exists(B + q) and len(L(q)) == 240]; m = len(R)
+# 1. sistema híbrido y sistema IK, mismos 400 árboles (la base fija se agrega sola cuando estén los CSV completos)
+R = [(n, f"doc_{q}.csv", c) for n, q, c in (("Híbrido, en equilibrio", "hyb_bal", A), ("IK, en equilibrio", "ik_bal", N), ("Híbrido, base fija", "hyb_fix", A), ("IK, base fija", "ik_fix", N), ("Híbrido, 50 % de fuerza", "hyb_bal50", V))]
+R = [(n, ok(L(q)), c) for n, q, c in R if os.path.exists(B + q) and len(L(q)) == 400]; m = len(R)
 f, ax = plt.subplots(figsize=(6.4, .7 + .5 * m)); ejes(ax); ax.grid(axis="y", visible=False); ax.grid(axis="x", color="#e6e6e6", lw=.8)
 for i, (n, k, c) in enumerate(R):
-    p, a, b = W(k, 240); y = m - 1 - i; ax.plot([a, b], [y, y], c=c, lw=2.2, solid_capstyle="round"); ax.plot(p, y, "o", c=c, ms=9, mec="w", mew=1.5); ax.text(b + 2, y, f"{es(p)} %", va="center", fontsize=9.5)
+    p, a, b = W(k, 400); y = m - 1 - i; ax.plot([a, b], [y, y], c=c, lw=2.2, solid_capstyle="round"); ax.plot(p, y, "o", c=c, ms=9, mec="w", mew=1.5); ax.text(b + 2, y, f"{es(p)} %", va="center", fontsize=9.5)
 ax.set_yticks(range(m)[::-1], [r[0] for r in R], fontsize=9.5); ax.set_ylim(-.6, m - .4); ax.set_xlim(0, 100); ax.set_xlabel("Árboles con la manzana depositada (%)"); sv(f, "res_lineas_base")
 # 2. pérdidas por etapa
 def cat(o):
     for s, n in (("the hand ended", 0), ("knocked", 1), ("nothing between", 2), ("the apple slipped", 3), ("nothing in the hand", 3), ("dropped", 4), ("done", 5)):
         if o.startswith(s): return n
     raise ValueError(o)
-c = np.bincount([cat(r["outcome"]) for r in D.values() if r["deposited"] == "0"], minlength=6); rest = 240 - np.cumsum(c); print("pérdidas", c, rest); assert rest[-1] == 176
+c = np.bincount([cat(r["outcome"]) for r in D.values() if r["deposited"] == "0"], minlength=6); rest = 400 - np.cumsum(c); print("pérdidas", c, rest); assert rest[-1] == 287
 f, ax = plt.subplots(figsize=(6.6, 3.2)); ejes(ax); ax.grid(visible=False); ax.spines["bottom"].set_visible(False); ax.set_xticks([])
-for i, (n, k, q) in enumerate(zip(["Árboles evaluados", "La mano llegó a la fruta", "La fruta seguía en el árbol", "La fruta quedó entre los dedos", "Se desprendió sin soltarse", "Llegó sobre la canasta", "Quedó en la canasta"], [240, *rest], [0, *c])):
-    ax.barh(-i, k, .62, color=V if i == 6 else A); ax.text(k - 5, -i, k, ha="right", va="center", color="w", fontsize=9.5, fontweight="bold")
-    if q: ax.barh(-i, q, .62, left=k + 1.2, color=N); ax.text(k + q + 5, -i, f"–{q}", va="center", fontsize=9.5)
-ax.set_yticks([-i for i in range(7)], ["Árboles evaluados", "La mano llegó a la fruta", "La fruta seguía en el árbol", "La fruta quedó entre los dedos", "Se desprendió sin soltarse", "Llegó sobre la canasta", "Quedó en la canasta"], fontsize=9.5); ax.tick_params(length=0); ax.set_xlim(0, 262); sv(f, "res_embudo")
+for i, (n, k, q) in enumerate(zip(["Árboles evaluados", "La mano llegó a la fruta", "La fruta seguía en el árbol", "La fruta quedó entre los dedos", "Se desprendió sin soltarse", "Llegó sobre la canasta", "Quedó en la canasta"], [400, *rest], [0, *c])):
+    ax.barh(-i, k, .62, color=V if i == 6 else A); ax.text(k - 8, -i, k, ha="right", va="center", color="w", fontsize=9.5, fontweight="bold")
+    if q: ax.barh(-i, q, .62, left=k + 2, color=N); ax.text(k + q + 8, -i, f"–{q}", va="center", fontsize=9.5)
+ax.set_yticks([-i for i in range(7)], ["Árboles evaluados", "La mano llegó a la fruta", "La fruta seguía en el árbol", "La fruta quedó entre los dedos", "Se desprendió sin soltarse", "Llegó sobre la canasta", "Quedó en la canasta"], fontsize=9.5); ax.tick_params(length=0); ax.set_xlim(0, 437); sv(f, "res_embudo")
 # 3. distancia al hombro
 e = [0, .35, .40, .45, .50, .55, 9]; X = np.array([float(r["dist_sh"]) for r in D.values()]); K = np.array([int(r["deposited"]) for r in D.values()]); f, ax = plt.subplots(figsize=(6.4, 2.9)); ejes(ax)
 for i, (a, b) in enumerate(zip(e, e[1:])):
@@ -33,9 +33,9 @@ for i, (a, b) in enumerate(zip(e, e[1:])):
 s = (X >= .4) & (X < .5); print("40-50", K[s].sum(), s.sum(), W(K[s].sum(), s.sum()), "resto", K[~s].sum(), (~s).sum(), W(K[~s].sum(), (~s).sum()))
 ax.set_xticks(range(6), [f"{t}\nn = {((X >= a) & (X < b)).sum()}" for t, a, b in zip(["menos de 35", "35 a 40", "40 a 45", "45 a 50", "50 a 55", "más de 55"], e, e[1:])], fontsize=9); ax.tick_params(axis="x", length=0); ax.set_ylim(0, 100); ax.set_xlim(-.5, 5.7); ax.set_ylabel("Cosecha (%)"); ax.set_xlabel("Distancia de la manzana al hombro (cm)"); sv(f, "res_distancia")
 # 4. fuerza máxima
-F = np.sort([float(r["apple_force_max_N"]) for r in D.values()]); f, ax = plt.subplots(figsize=(6.4, 2.9)); ejes(ax); ax.step(F, 100 * np.arange(1, 241) / 240, c=A, lw=2, where="post"); print("sobre 11,23:", (F > 11.23).sum(), "sobre 24,33:", (F > 24.33).sum(), "fuera del eje:", (F > 100).sum())
+F = np.sort([float(r["apple_force_max_N"]) for r in D.values()]); f, ax = plt.subplots(figsize=(6.4, 2.9)); ejes(ax); ax.step(F, 100 * np.arange(1, 401) / 400, c=A, lw=2, where="post"); print("sobre 11,23:", (F > 11.23).sum(), "sobre 24,33:", (F > 24.33).sum(), "fuera del eje:", (F > 100).sum())
 for u, t, p in ((11.23, "11,23 N (Pink Lady)", (34, 12)), (24.33, "24,33 N (Red Fuji)", (45, 40))):
-    q = 100 * (F <= u).mean(); ax.axvline(u, c=N, lw=1.4); ax.plot(u, q, "o", c=A, ms=7, mec="w", mew=1.2); ax.annotate(f"{es(q, 0)} % de los árboles\nno supera {t}", (u, q), p, fontsize=9, va="center", arrowprops=dict(arrowstyle="-", lw=.7, color="#666"))
+    q = 100 * (F <= u).mean(); ax.axvline(u, c=N, lw=1.4); ax.plot(u, q, "o", c=A, ms=7, mec="w", mew=1.2); ax.annotate(f"{es(q)} % de los árboles\nno supera {t}", (u, q), p, fontsize=9, va="center", arrowprops=dict(arrowstyle="-", lw=.7, color="#666"))
 ax.set_xlim(0, 100); ax.set_ylim(0, 100); ax.set_xlabel("Fuerza máxima sobre la manzana (N)"); ax.set_ylabel("Árboles acumulados (%)"); sv(f, "res_fuerza")
 # 5. corrida real: secuencia del intento 5 y mano en la postura de espera en los seis
 R = H + "/../../../logs/sim2real/toy_reach_single/2026-10-20_12-09-22_robot/"; I = [(j["rx"], R + f"camera/{i:02d}/" + j["file"]) for i in range(9) for j in map(json.loads, open(R + f"camera/{i:02d}/index.jsonl")) if j["kind"] == "color"]

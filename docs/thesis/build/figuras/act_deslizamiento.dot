@@ -1,0 +1,8 @@
+digraph G { graph [fontname="Liberation Sans", fontsize=11, labeljust=l, labelloc=t, newrank=true, nodesep=.3, ranksep=.32, splines=ortho, pad=.08 , rankdir=LR, splines=line, ranksep=.55];
+ node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", penwidth=1.3, margin=".14,.08"]; edge [fontname="Liberation Sans", fontsize=10, arrowsize=.75, penwidth=1.2];
+ subgraph cluster_f { label=<<b>act</b> Reconocimiento del estado del agarre>; color="#444444"; penwidth=1.2; margin=14; s [label=<<font point-size="9">«sensores triaxiales»</font><br/>Fuerzas en las yemas<br/>de cinco dedos>, fillcolor="#c9f0e6", color="#00705a"];
+c [label=<<font point-size="9">«aprendizaje»</font><br/>Clasificador<br/>entrenado>, fillcolor="#cce3fd", color="#1757ac"];
+a [label=<<font point-size="9">«estado»</font><br/>Sin contacto>, fillcolor="#efefef", color="#666666"];
+b [label=<<font point-size="9">«estado»</font><br/>Agarre estable>, fillcolor="#c9f0e6", color="#00705a"];
+d [label=<<font point-size="9">«estado»</font><br/>Deslizamiento>, fillcolor="#fde0cd", color="#b8480c"];
+s->c; c->a; c->b; c->d; {rank=same; a; b; d;} } }

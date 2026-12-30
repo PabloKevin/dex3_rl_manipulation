@@ -63,10 +63,10 @@ G = [("cvis", "Comparaciones sobre visión y aproximación.", V6, [
   ("sentir", "Avanzar la palma hasta sentir la fruta, antes de cerrar", (V7, "h4_s32+h4_s33+h4_s34+h4_s35"), (V7, "g1+g1b"), "La fruta queda más cerca del centro de la mano. Se adoptó"),
   ("noabrir", "No reabrir una mano que ya sostiene algo", (V7, "g1"), (V7, "h5_dev"), "La reapertura se guiaba por una estimación imprecisa. Se adoptó"),
   ("fuerza", "Reducir a la mitad la fuerza de cierre", (V7, "ri2_bal_s100"), (V7, "ri2_bal_s50"), "Menos margen de fricción. Se conservó la fuerza completa y se repite en el banco final"),
-  ("ik", "Sistema híbrido, en lugar del sistema ik (B20 a B19)", (V7, "doc_ik_bal"), (V7, "doc_hyb_bal"), "Llega con más precisión, golpea menos la fruta y corrige el balanceo ({S:resbase})"),
+  ("ik", "Sistema híbrido, en lugar del sistema IK (B20 a B19)", (V7, "doc_ik_bal"), (V7, "doc_hyb_bal"), "Llega con más precisión, golpea menos la fruta y corrige el balanceo ({S:resbase})"),
   ("ikfija", "La misma comparación, con la base fija (B22 a B21)", (V7, "doc_ik_fix"), (V7, "doc_hyb_fix"), "La ventaja no depende de compensar el balanceo ({S:resbalanceo})"),
   ("fijahib", "Base fija, en lugar de equilibrio, en el sistema híbrido (B19 a B21)", (V7, "doc_hyb_bal"), (V7, "doc_hyb_fix"), "El cuerpo quieto facilita sobre todo el agarre. Se conservó el equilibrio por realismo"),
-  ("fijaik", "Base fija, en lugar de equilibrio, en el sistema ik (B20 a B22)", (V7, "doc_ik_bal"), (V7, "doc_ik_fix"), "Sin balanceo, la posición medida sigue siendo válida. Se conservó el equilibrio por realismo"),
+  ("fijaik", "Base fija, en lugar de equilibrio, en el sistema IK (B20 a B22)", (V7, "doc_ik_bal"), (V7, "doc_ik_fix"), "Sin balanceo, la posición medida sigue siendo válida. Se conservó el equilibrio por realismo"),
   ("fuerzafinal", "Reducir a la mitad la fuerza de cierre, en el banco final (B19 a B23)", (V7, "doc_hyb_bal"), (V7, "doc_hyb_bal50"), "Menos margen de fricción al tirar de la fruta. Se conservó la fuerza completa ({S:resbalanceo})")])]
 OBS = [
   ("campo", "Campo visual de la cámara sobre la zona de entrenamiento", "Cálculo con la calibración real", "Solo el 16 % era visible con la cintura al frente", "Entrenar donde la cámara ve"),

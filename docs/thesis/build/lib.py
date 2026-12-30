@@ -131,7 +131,7 @@ class Tesis:
             for tag, v in (("w:ilvl", 0), ("w:numId", self.num(num, i == 0))):
                 e = OxmlElement(tag); e.set(qn("w:val"), str(v)); np.append(e)
             pr.insert_element_before(np, "w:spacing", "w:ind", "w:jc", "w:rPr"); r = self.runs(p, t)
-            if i == 0: self.note(r, c)
+            self.note(r, c.get(i) if isinstance(c, dict) else c if i == 0 else None)
         self.first = False
     def num(self, num, new):
         if new or not hasattr(self, "_nid"):
@@ -160,7 +160,7 @@ class Tesis:
         s = OxmlElement("w:bookmarkStart"); s.set(qn("w:id"), str(self.bm)); s.set(qn("w:name"), b); p._p.append(s)
         r = p.add_run(f"{w} {n}. "); r.bold = True; self.runs(p, t)
         e = OxmlElement("w:bookmarkEnd"); e.set(qn("w:id"), str(self.bm)); p._p.append(e)
-        short = re.sub(r"[*$]", "", self.ref(t)).split(". ")[0].split(": (")[0].rstrip("."); self.toc.append((k, 1, f"{w} {n}. {short}", b))
+        short = re.sub(r"[*$]", "", self.ref(t)).replace("et al. (", "et al.~(").split(". ")[0].split(": (")[0].replace("~", " ").rstrip("."); self.toc.append((k, 1, f"{w} {n}. {short}", b))
     def FIG(self, key, img, w, t):
         p = self.d.add_paragraph(style="Tesis Imagen"); data = self.media.get(img) or open(img, "rb").read()
         s = p.add_run().add_picture(io.BytesIO(data), width=Cm(w)); s._inline.docPr.set("descr", re.sub(r"[*$]", "", self.ref(t))[:240])
