@@ -49,6 +49,10 @@ def robot_spec(xml: str = G1_XML) -> mujoco.MjSpec:
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
     spec.option.impratio = float(os.environ.get("MJ_IMPRATIO", 10.0))
     spec.option.noslip_iterations = int(os.environ.get("MJ_NOSLIP", 0))
+    if os.environ.get("MJ_TOL"):                                    # (2026-12-30 slip test) stricter Newton solve
+        spec.option.solver = mujoco.mjtSolver.mjSOL_NEWTON
+        spec.option.tolerance = float(os.environ["MJ_TOL"])
+        spec.option.iterations = 300
     for a in list(spec.actuators):
         spec.delete(a)
     for j in spec.joints:

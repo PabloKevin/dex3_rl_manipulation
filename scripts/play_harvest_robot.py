@@ -189,6 +189,9 @@ p.add_argument("--full_cycle", type=int, default=0,
                help="1: the robot's whole cycle (READY -> HOME -> waist -> deposit start, back HOME after the drop); "
                     "0: READY -> deposit start while the waist turns, the episode ends with the apple in the basket")
 p.add_argument("--trunk_h", type=float, default=1.70, help="trunk height, m (the world's 2.0-2.5)")
+p.add_argument("--trunk_h_range", type=float, nargs=2, default=None, help="trunk height drawn per tree, m (overrides --trunk_h)")
+p.add_argument("--clusters", type=int, default=0,
+               help="1: the world's own fruit clusters of 1-4 touching apples (the October 2026 grasp world); 0: every apple alone")
 p.add_argument("--trunk_r_top", type=float, default=None,
                help="radius of the UPPER trunk segment (above the kink), m; default: the lower one (3 cm). The lab "
                     "tree: 0.015. Apples on that segment hang that much closer to the trunk axis")
@@ -571,6 +574,10 @@ p.add_argument("--held_lag", type=float, default=None,
                     "in total (rad; default --sync_preload) and the fingers are less than --held_travel closed")
 p.add_argument("--held_travel", type=float, default=0.85,
                help="(--robot_info) mean closing travel from which the hand is empty (harvest_config.json grasp_check.travel_empty)")
+p.add_argument("--october", type=int, default=0,
+               help="(--robot_info) 1: the system as last run on the robot (2026-10-21), 2026-12-30 bench: the learned grasp sees the "
+                    "REMEMBERED fruit, not the true one; held or not is decided only at READY, by the camera; the basket "
+                    "is where it was relative to the body (no odometry); the robot's right shoulder-roll limit also with --arm_layout v1")
 AppLauncher.add_app_launcher_args(p)
 args = p.parse_args()
 if args.robot_info:
@@ -650,7 +657,7 @@ tree_cfg_mod.APPLES_PER_TREE = args.apples[1]                 # read by the scen
 LEARNED = args.learned_grasp is not None
 if LEARNED:
     args.grasp = "policy"
-NEW_CHAIN = FRUIT_LAYOUT or LEARNED or bool(args.track)
+NEW_CHAIN = FRUIT_LAYOUT or LEARNED or bool(args.track) or bool(args.october)
 if NEW_CHAIN:
     # the world of the retrained chain: + camera tracking, the fruit-in-pocket input zero once held
     os.environ.setdefault("ARM_POSE_V5_POLICY", args.arm_policy if args.arm_layout == "v5" else "")
@@ -690,7 +697,7 @@ if args.demo_reach:                              # (demo) target apples just out
         _e["reach_min"], _e["reach_max"] = args.demo_reach
         cfg.events.randomize_tree.params[_k] = _e
     cfg.events.randomize_tree.params["workspace_map"] = None
-cfg.events.randomize_tree_geometry.params["trunk_height_range"] = (args.trunk_h, args.trunk_h)
+cfg.events.randomize_tree_geometry.params["trunk_height_range"] = tuple(args.trunk_h_range or (args.trunk_h, args.trunk_h))
 cfg.events.randomize_tree.params["spindle"] = {**cfg.events.randomize_tree.params["spindle"],
                                                "lean_deg": tuple(args.lean_deg)}
 TRUNK_R_LOW = float(cfg.events.randomize_tree.params["spindle"]["trunk_radius"])
@@ -745,7 +752,11 @@ sp["break_bend"] = tuple(args.neighbour_bend)
 if args.stem_law == "li2016":
     assert args.hang and args.one_try and args.stems == "tree", "--stem_law li2016 needs --hang 1 --one_try 1 --stems tree"
     sp.update(law="li2016", law_seed=args.seed)
-cfg.events.randomize_tree.params.update(cluster_sizes=(1,), cluster_weights=(1.0,))      # no touching clusters
+if not args.clusters:
+    cfg.events.randomize_tree.params.update(cluster_sizes=(1,), cluster_weights=(1.0,))      # no touching clusters
+print("[harvest sim] tree cfg", {k: v for k, v in cfg.events.randomize_tree.params.items() if k in (
+    "cluster_sizes", "cluster_weights", "cluster_gap", "sep_min", "yaw_range_deg", "n_apples", "stem_length_range", "spindle")},
+    "stem", sp, "trunk h", cfg.events.randomize_tree_geometry.params["trunk_height_range"], flush=True)
 cfg.events.randomize_tree.params["stem_params"] = sp
 cfg.events.randomize_tree.params["new_tree_each_reset"] = False
 cfg.events.reset_reach_grasp_phase.params.update(
@@ -918,7 +929,7 @@ def q_term(q):
 HOME, READY, VIA, DEPS = q_term(HOME_Q), q_term(READY_Q), q_term(VIA_Q), q_term(DEP_Q)
 CLIP_LO = torch.tensor([ARM_TARGET_CLIP[n][0] for n in arm_names], device=dev)
 CLIP_HI = torch.tensor([ARM_TARGET_CLIP[n][1] for n in arm_names], device=dev)
-if FRUIT_LAYOUT:
+if args.october or FRUIT_LAYOUT:
     CLIP_HI[arm_names.index("right_shoulder_roll_joint")] = SHOULDER_ROLL_MAX      # the robot's limit (v5 trained in it)
 ARM_DEFAULT = arm._offset if isinstance(arm._offset, torch.Tensor) else robot.data.default_joint_pos[:, arm_ids]
 
@@ -1171,7 +1182,8 @@ def held_update():
     """the robot's own held check: the fingers push on something (closing command - encoder) and are not fully closed"""
     qh = robot.data.joint_pos[:, hand._joint_ids]
     on = _gmask.sum(0) > 0
-    lag = (((h_cmd - qh) * _dir).clamp(min=0.0) * on).sum(-1)
+    hc = torch.where(use_policy_hand.unsqueeze(-1), hand._processed_actions, h_cmd) if args.october else h_cmd
+    lag = (((hc - qh) * _dir).clamp(min=0.0) * on).sum(-1)
     travel = (((qh - H_OPEN) / torch.where(on, _goal - H_OPEN, torch.ones_like(_goal))) * on).sum(-1) / on.sum()
     ok = (lag > args.held_lag) & (travel < args.held_travel)
     lost_t[:] = torch.where(ok, torch.zeros_like(lost_t), lost_t + dt)
@@ -1179,6 +1191,11 @@ def held_update():
 
 def in_hand(i):
     return float(lost_t[i]) < 0.25 if RI else float(fruit_to_pocket()[i]) < LEAVE
+
+
+def cam_holds(i):
+    """--october: the robot's check at READY (toy_harvest.vision_verdict): the detector's apple within 5 cm of the pocket"""
+    return float((apple.data.root_pos_w[i] + meas_bias[i] - pocket_now()[0][i]).norm()) <= 0.05
 
 
 def base_xy(i):
@@ -1300,6 +1317,9 @@ def basket_seen(i):
     if args.odom and odo_on[i]:
         B = B.clone()
         B[:2] += robot.data.root_pos_w[i, :2] - odo_xy[i]
+    elif args.october and odo_on[i]:                      # remembered relative to the body
+        B = B.clone()
+        B[:2] += robot.data.root_pos_w[i, :2] - start_xy[i]
     return B
 
 
@@ -3436,7 +3456,13 @@ while app.is_running():
         h_raw = (h_cmd - hand._grasp_offset) / hand._scale
         gp = use_policy_hand
         if bool(gp.any()):
-            gout = grasp_pol(obs[GRASP_OBS])
+            g_in = obs[GRASP_OBS]
+            if args.october:                              # columns 31:34 = the fruit in the palm frame: the remembered one
+                g_in = g_in.clone()
+                for i in gp.nonzero(as_tuple=True)[0].tolist():
+                    g_in[i, 31:34] += quat_apply_inverse(robot.data.body_quat_w[i:i + 1, palm_id],
+                                                         (aim_point(i) - apple.data.root_pos_w[i]).view(1, 3))[0]
+            gout = grasp_pol(g_in)
             graw = gout[:, AD:AD + HD]
             h_raw = torch.where(gp.unsqueeze(-1), graw, h_raw)
             grasp_prev = torch.where(gp.unsqueeze(-1), graw, grasp_prev)
@@ -3840,7 +3866,7 @@ while app.is_running():
             ep_info[i]["carry_v_max"] = round(max(CV_[i]), 3)
             ep_info[i]["carry_v_p90"] = round(float(np.percentile(CV_[i], 90)), 3)
             CVS_[i].setdefault(NAMES[int(st[i])], []).append(float(_cv[i]))
-        for i in (carrying & ((lost_t >= 0.25) if RI else (fruit_to_pocket() > LEAVE))).nonzero(as_tuple=True)[0].tolist():
+        for i in (carrying & (not args.october) & ((lost_t >= 0.25) if RI else (fruit_to_pocket() > LEAVE))).nonzero(as_tuple=True)[0].tolist():
             fail(i, f"dropped on the way to the basket ({NAMES[int(st[i])]})")
             start_chain(i, [HOME])
             go(i, S_DEP_HOME)
@@ -4241,7 +4267,7 @@ while app.is_running():
                 if done:
                     if args.grasp == "policy":
                         weaken_target(i)
-                    if not in_hand(i):
+                    if not in_hand(i) and not args.october:
                         fail(i, "nothing between the fingers after the close")
                         start_legs(i, tw[i]["back"])
                         go(i, S_RETURN)
@@ -4502,7 +4528,7 @@ while app.is_running():
                         _pl = float((palm_torso(i) - pull_p0[i]).norm())
                         broke = True                       # the robot has no peduncle sensor: held after the pull = picked
                         ep_info[i]["pull_cm"] = round(100 * _pl, 1)
-                    held = in_hand(i)
+                    held = in_hand(i) or bool(args.october)     # October: only logged here, the camera decides at READY
                     if not broke and held:
                         fail(i, "the stem held: the hand lets go")
                     elif not held:
@@ -4522,7 +4548,7 @@ while app.is_running():
             elif s == S_CHECK:
                 if t >= 0.5 and (not args.leg_brake or t >= 1.5
                                  or (float(robot.data.joint_vel[i, arm_ids].abs().max()) < 0.15 and float(lim_v[i].abs().max()) < 1e-6)):
-                    held = (not outcome[i]) and in_hand(i)
+                    held = (not outcome[i]) and (cam_holds(i) if args.october else in_hand(i))
                     away = base_xy(i) - home_xy[i]
                     if held and LOCO is not None and walk_n[i] > 0 and wk[i] != "back_done" and float(away.norm()) > 0.03:
                         bp, _ = pelvis_axes(i, torch.cat([-away, torch.zeros(1, device=dev)]))

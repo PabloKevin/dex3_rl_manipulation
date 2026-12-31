@@ -27,4 +27,4 @@ def recomendaciones(D):
          "Probar en el robot la odometría de las piernas y el criterio que indica si la fruta está en la mano, sobre los que se apoya el sistema final.",
          "Repetir el entrenamiento con varias semillas, para conocer cuánto varía el resultado.",
          "Medir nuevamente la fruta desde otra posición antes del segundo intento, ya que repetirlo sin información nueva recuperó pocas cosechas.",
-         "Confirmar con árboles nuevos que conviene ubicar la manzana a unos 45 cm del hombro e incorporar ese criterio al traslado."])
+         "Confirmar con árboles nuevos que conviene ubicar la manzana a una distancia de 45 a 50 cm del hombro e incorporar ese criterio al traslado."])

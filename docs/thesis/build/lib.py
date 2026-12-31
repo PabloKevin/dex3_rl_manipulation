@@ -191,7 +191,7 @@ class Tesis:
         f.tab_stops.add_tab_stop(Cm(7.75), TA.CENTER); f.tab_stops.add_tab_stop(Cm(15.5), TA.RIGHT)
         p.add_run("\t"); p._p.append(omath(tex)); p.add_run(f"\t({n})"); self.first = True
     # ── secciones ──
-    def section(self, fmt=None, start=None, first_blank=False, reuse=False):
+    def section(self, fmt=None, start=None, first_blank=False, reuse=False, romano=None):
         if reuse:  # la sección final del documento base ya empieza en página nueva
             s = self.d.sections[-1]
             for x in list(s._sectPr):
@@ -212,6 +212,12 @@ class Tesis:
             if typ: e = OxmlElement("w:fldChar"); e.set(qn("w:fldCharType"), typ); r._r.append(e)
             elif tx == "PAGE": e = OxmlElement("w:instrText"); e.text = " PAGE "; r._r.append(e)
             else: r.text = tx
+        if romano:  # texto fijo: Google Docs no conserva el formato romano. Dos valores: primera página y resto (sección de dos páginas)
+            s.different_first_page_header_footer = len(romano) == 2
+            for pie, tx in zip((s.first_page_footer, s.footer) if len(romano) == 2 else (s.footer,), romano):
+                p = pie.paragraphs[0]; p.style = self.d.styles["footer"]; p.alignment = AL.CENTER
+                for x in list(p.runs): x._r.getparent().remove(x._r)
+                q = p.add_run(tx); q.font.name = "Arial"; q.font.size = Pt(10)
         # orden del esquema: pgSz pgMar pgNumType titlePg
         sp = s._sectPr
         for tag in ("w:pgNumType", "w:cols", "w:titlePg", "w:docGrid"):

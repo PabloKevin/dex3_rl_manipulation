@@ -67,24 +67,25 @@ def tramo(D, a, b):
 
 ABREV = """CRBA|CoM"""
 def preliminares(D, entries):
-    D.section(fmt="lowerRoman", start=2, reuse=True)
-    def pre(t, brk=True):
+    D.section(fmt="lowerRoman", start=2, reuse=True, romano=("ii",))
+    def pre(t, brk=False, rom=None, start=None):  # rom: sección propia con el número romano escrito
+        if rom: D.section(fmt="lowerRoman", start=start, romano=rom)
         D.head(t, 1, style="Tesis Preliminar"); D.d.paragraphs[-1].paragraph_format.page_break_before = brk
     pre("DECLARACIÓN DE AUTORÍA", False)
-    D.P("Yo, Pablo Kevin Pereira Pérez, C.I. 5.482.092-1, declaro que el presente trabajo es de mi autoría y que fue elaborado por mí. Todas las fuentes de información citadas o usadas como argumento se encuentran referenciadas en el texto y fueron incluidas en la bibliografía.",
-        c="Texto redactado a partir del requisito de la sección 3.1.2 del manual. El modelo oficial (Anexo B) no viene en el PDF del manual que tengo: compáralo con el formulario de la UTEC antes de firmar.")
-    D.P("[COMPLETAR: declarar aquí si alguna parte se elaboró en coautoría o con herramientas de terceros. Por ejemplo, el sistema de recolección por cinemática inversa usado como línea base o el controlador de marcha de Unitree.]")
-    D.P("Firma: ______________________________        Fecha: ____ / ____ / ________").paragraph_format.space_before = Cm(2)
+    D.P("Yo, Pablo Kevin Pereira Pérez con documento de identidad 5.482.092-1, estudiante de Ingeniería en Mecatrónica de UTEC ITR Suroeste Fray Bentos, en relación a la Tesis Final titulada “COSECHA DE MANZANAS CON UN ROBOT HUMANOIDE DE MANOS HÁBILES Y SENSORIZADAS MEDIANTE CONTROL HÍBRIDO BASADO EN APRENDIZAJE POR REFUERZO PROFUNDO” código PIM26002, para su defensa y evaluación, declaro la autoría y originalidad del mismo, así mismo, que todas las fuentes de información que han sido citadas o utilizadas como argumento de este trabajo están referenciadas en él y fueron incluidas en las Referencias Bibliográficas.")
+    D.P("Fray Bentos, enero, del 2027")
+    D.P("__________________________").paragraph_format.space_before = Cm(2)
+    D.P("Pablo Kevin Pereira Pérez")
     D.section(fmt="lowerRoman", first_blank=True)  # manual 3.1.3: el acta no se numera ni se cuenta
     pre("ACTA DE EVALUACIÓN", False); D.P("[COMPLETAR: insertar el acta del Anexo C del manual. No se considera en la numeración.]")
-    D.section(fmt="lowerRoman", start=3); pre("AGRADECIMIENTOS", False); D.P("[COMPLETAR: los redacta Pablo.]")
-    import cap5; pre("RESUMEN"); D.P(cap5.RESUMEN)
+    pre("AGRADECIMIENTOS", rom=("iii",), start=3); D.P("[COMPLETAR: los redacta Pablo.]")
+    import cap5; pre("RESUMEN", rom=("iv",), start=4); D.P(cap5.RESUMEN)
     D.P("**Palabras clave:** cosecha robótica; robot humanoide; aprendizaje por refuerzo profundo; mano robótica; simulación.")
-    pre("ABSTRACT"); D.P(cap5.ABSTRACT); D.P("**Keywords:** robotic harvesting; humanoid robot; deep reinforcement learning; robotic hand; simulation.")
-    pre("ÍNDICE"); D.index("H", entries)
-    pre("ÍNDICE DE TABLAS"); D.index("T", entries)
-    pre("ÍNDICE DE FIGURAS"); D.index("F", entries)
-    pre("GLOSARIO DE ABREVIATURAS")
+    pre("ABSTRACT", rom=("v",), start=5); D.P(cap5.ABSTRACT); D.P("**Keywords:** robotic harvesting; humanoid robot; deep reinforcement learning; robotic hand; simulation.")
+    pre("ÍNDICE", rom=("vi", "vii"), start=6); D.index("H", entries)
+    pre("ÍNDICE DE TABLAS", rom=("viii",), start=8); D.index("T", entries)
+    pre("ÍNDICE DE FIGURAS", rom=("ix",), start=9); D.index("F", entries)
+    pre("GLOSARIO DE ABREVIATURAS", rom=("x",), start=10)
     for a, b in (("DRL", "Aprendizaje por refuerzo profundo (*Deep Reinforcement Learning*)"), ("ELU", "Unidad lineal exponencial (*Exponential Linear Unit*)"), ("FAO", "Organización de las Naciones Unidas para la Alimentación y la Agricultura"),
         ("GAE", "Estimación generalizada de la ventaja (*Generalized Advantage Estimation*)"), ("GPU", "Unidad de procesamiento gráfico (*Graphics Processing Unit*)"), ("IA", "Inteligencia artificial"), ("IK", "Cinemática inversa (*Inverse Kinematics*)"), ("IVA", "Impuesto al Valor Agregado"), ("KL", "Divergencia de Kullback-Leibler"), ("LLM", "Modelo de lenguaje de gran escala (*Large Language Model*)"),
         ("MDP", "Proceso de decisión de Markov (*Markov Decision Process*)"), ("NFU", "*National Farmers' Union*"), ("NIST", "*National Institute of Standards and Technology*"), ("ODS", "Objetivos de Desarrollo Sostenible"), ("PD", "Control proporcional-derivativo"),
@@ -125,7 +126,7 @@ def capitulo1(D):
         c="Párrafo nuevo (30/12/2026), a pedido de Pablo: por qué se trabajó con un solo brazo.")
     D.P("La cámara actual también limita el provecho de un segundo brazo. Su campo visual es reducido ({S:evovision}), de modo que en cada imagen aparecen pocas manzanas y muy cercanas entre sí. Ambos brazos trabajarían entonces sobre casi las mismas frutas. Con más cámaras, por ejemplo una en cada muñeca, la zona observable sería mayor y se aprovecharía mejor el alcance de los dos.",
         c="Observación de Pablo (30/12/2026). El campo visual reducido está medido (O1: 16 % del volumen de entrenamiento visible con la cintura al frente). La cantidad de manzanas por imagen y el beneficio de más cámaras no se midieron.")
-    D.P("La evaluación cuantitativa se realizó en simulación, sobre árboles generados con geometría, rigidez y frutos variables. El mismo sistema se ejecutó además en un segundo motor de física para comprobar que su desempeño no dependiera de un único simulador.")
+    D.P("La evaluación cuantitativa se realizó en simulación, sobre árboles generados con geometría, rigidez y frutos variables. El resultado principal se obtuvo en un motor de física distinto del utilizado para entrenar, y se comparó con el del simulador de entrenamiento para comprobar que el desempeño no dependiera de uno solo.")
     D.P("La evaluación respeta una regla: ninguna decisión del sistema puede apoyarse en un dato que el robot real no tendría. El simulador conoce la posición exacta de cada fruta y el instante en que se corta el pedúnculo, pero esa información se reserva para entrenar y para calificar el resultado. Una revisión del programa mostró que las versiones anteriores no la cumplían por completo. La corrección se describe en la {S:evoinfo}.")
     D.FIG("act", FIG + "act_cosecha.png", 15.2, "Diagrama de actividad de la cosecha en el sistema final. Azul: política aprendida; naranja: rutinas programadas; verde: percepción visual; violeta: controlador de terceros. Notación SysML. Elaboración propia.")
     D.H(3, "Validación Física dentro de un Diseño Iterativo", "iterativo")
@@ -275,7 +276,7 @@ def capitulo2(D):
     D.H(4, "Diseño de la recompensa")
     D.P("Si el agente solo recibiera una recompensa al llegar al fruto, al comienzo casi nunca la obtendría, porque sus acciones son aleatorias. Una *recompensa densa* agrega términos que valoran los avances intermedios, como la reducción de la distancia, y penaliza lo indeseado, como las colisiones. Su riesgo es que el agente maximice esos términos sin cumplir la tarea. Los pesos relativos expresan, por lo tanto, una decisión de diseño que debe revisarse a la luz del comportamiento obtenido.")
     D.H(3, "Simulación y Transferencia a la Realidad", "sim")
-    D.P("El entrenamiento requiere millones de interacciones, inviables sobre un robot físico. Por eso se recurre a simuladores que ejecutan muchas copias de la escena en paralelo. En esta tesis se utilizan dos. Isaac Lab (Mittal et al., 2025) se emplea para entrenar y evaluar. MuJoCo (Todorov et al., 2012) se emplea como segunda opinión, porque resuelve los contactos con otro método.")
+    D.P("El entrenamiento requiere millones de interacciones, inviables sobre un robot físico. Por eso se recurre a simuladores que ejecutan muchas copias de la escena en paralelo. En esta tesis se utilizan dos. Isaac Lab (Mittal et al., 2025) se emplea para entrenar las políticas y para una evaluación complementaria. MuJoCo (Todorov et al., 2012) se emplea para la evaluación principal, porque resuelve los contactos con otro método y no intervino en el entrenamiento.")
     D.P("La diferencia entre lo que ocurre en el simulador y en el equipo real se denomina *brecha entre simulación y realidad*. En la cosecha, su origen principal es el contacto. Un simulador debe calcular fuerzas de fricción con un número finito de iteraciones y con parámetros que rara vez se conocen. Un mismo agarre puede entonces sostener la fruta en un motor y dejarla deslizar en otro. Ejecutar el sistema en dos motores no elimina la brecha, pero permite detectar los resultados que dependen de un único modelo.")
     D.P("Una segunda medida es la *aleatorización de dominio*, que consiste en variar los parámetros de la escena en cada episodio (Tobin et al., 2017). Si la política funciona con frutos, troncos y fricciones diferentes, es más probable que tolere los valores reales. Su costo es que un intervalo demasiado amplio incluye escenas irresolubles. Jain et al. (2026) lo observaron: la tasa máxima de éxito durante el entrenamiento fue del 95,3 % con intervalos identificados a partir de datos y del 52,5 % con intervalos amplios.")
     D.P("La tercera medida es iterar con el robot. Los fallos observados en el equipo físico señalan qué falta en el simulador, que se corrige antes de volver a entrenar. He et al. (2025) automatizaron ese paso. En esta tesis se realizó de forma manual, como se indicó en la {S:iterativo}.")

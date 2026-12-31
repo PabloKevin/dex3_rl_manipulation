@@ -155,5 +155,64 @@ class AimMap:
                 "seen": seen[ar, iy], "dist": rel[ar, iy].norm(dim=-1)}
 
 
+class TableAim:
+    """The OCTOBER 2026 robot's choice (sim2real/toy_harvest.py AIM): sim2real/reach_map.npz looked up at every waist yaw
+    of the scan, palm horizontal, the smallest |palm turn| / 15 deg + |waist turn| / 10 deg among the yaws where the camera
+    sees the apple whole. Same choose() interface as AimMap; q = 1 reachable / 0 not (no learned score). 2026-12-30."""
+    trunk_aware = False
+    STEP_DEG, PALM_COST, WAIST_COST = 2.0, 15.0, 10.0
+
+    def __init__(self, path, camera_map, device="cpu"):
+        import numpy as np
+        z = np.load(path)
+        self.device = torch.device(device)
+        self.reach, self.cell = z["reach"], float(z["cell"])
+        self.lo = np.array([z["x_range"][0], z["y_range"][0], z["z_range"][0]], float)
+        self.headings = np.asarray(z["headings_deg"], float)
+        self.cam = camera_map                                  # only its camera, shoulder and yaw range are used
+        self.shoulder, self.yaw_range = camera_map.shoulder, camera_map.yaw_range
+
+    def _at(self, rel):
+        import numpy as np
+        i = np.floor((rel - self.lo) / self.cell).astype(int)
+        if (i < 0).any() or (i >= np.array(self.reach.shape[:3])).any():
+            return None
+        hs = self.headings[self.reach[i[0], i[1], i[2]]]
+        return None if len(hs) == 0 else float(min(hs, key=lambda h: (abs(h), h)))
+
+    @torch.no_grad()
+    def choose(self, p_axis, yaw_now, turn_waist=True, **_):
+        import numpy as np
+        out = {k: [] for k in ("yaw", "heading", "tilt", "q", "q_now", "normal_torso", "seen", "dist")}
+        sh = self.shoulder.cpu().numpy()
+        for p, w0 in zip(p_axis.cpu().numpy().astype(float), yaw_now.cpu().numpy().astype(float)):
+            best = None
+            ws = [w0] + (list(np.radians(np.arange(self.yaw_range[0], self.yaw_range[1] + 1e-6, self.STEP_DEG))) if turn_waist else [])
+            for w in ws:
+                c, s = math.cos(-w), math.sin(-w)
+                pt = np.array([c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]])
+                h = self._at(pt - sh)
+                sees = bool(self.cam.sees(torch.tensor(pt, dtype=torch.float32, device=self.device)))
+                if h is None or not sees:
+                    continue
+                cost = abs(h) / self.PALM_COST + abs(math.degrees(w - w0)) / self.WAIST_COST
+                if best is None or cost < best[0] - 1e-9:
+                    best = (cost, w, h, pt)
+            here = self._at(np.array([math.cos(-w0) * p[0] - math.sin(-w0) * p[1], math.sin(-w0) * p[0] + math.cos(-w0) * p[1], p[2]]) - sh)
+            ok = best is not None
+            if not ok:
+                c, s = math.cos(-w0), math.sin(-w0)
+                best = (0.0, w0, 0.0, np.array([c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]]))
+            _, w, h, pt = best
+            u = pt[:2] / max(float(np.hypot(*pt[:2])), 1e-6)
+            ch, s_ = math.cos(math.radians(h)), math.sin(math.radians(h))
+            for k, v in dict(yaw=w, heading=math.radians(h), tilt=0.0, q=float(ok), q_now=float(here is not None), seen=ok,
+                             normal_torso=[ch * u[0] - s_ * u[1], s_ * u[0] + ch * u[1], 0.0], dist=float(np.linalg.norm(pt - sh))).items():
+                out[k].append(v)
+        return {k: torch.tensor(np.array(v), dtype=torch.bool if k == "seen" else torch.float32, device=self.device) for k, v in out.items()}
+
+
 def load(path: str, device="cpu") -> AimMap:
+    if str(path).endswith(".npz"):                             # the October look-up table (+ the camera of the v6.5 map)
+        return TableAim(path, load("envs/assets/aim_map_v65.pt", device), device)
     return AimMap(torch.load(path, map_location="cpu", weights_only=False), device)

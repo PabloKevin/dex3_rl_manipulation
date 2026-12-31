@@ -8,6 +8,9 @@ originals in `logs/v7_work/`. Section numbers in brackets refer to REPORT.md. Sc
 
 ## CURRENT (2026-12-29): final benches, robot information only
 
+**Since 2026-12-30 the thesis reports MuJoCo with slip correction (noslip 5) as the MAIN result** (policies were trained in Isaac): hybrid 295/400 = 73.8% vs ik 89/400 = 22.3%.
+Isaac is complementary and the only one with apple forces; MuJoCo raw (60.8 / 13.0%) is always reported too. Numbers: `build/estadisticas_mujoco.py`.
+
 Every decision uses only what the real robot has (`--robot_info 1`), the peduncle follows Li et al. (2016) during the whole
 episode, and a fruit knocked off before the close is a miss. 400 trees (seeds 11-25, 27-30, 38-40, 44-46 x 16); the config was tuned on seeds 31-37.
 Names: **hybrid** = v6.5 policy + aim map + leg odometry; **ik** = the original IK reach. Same close, tilt and carry in both.
@@ -33,6 +36,11 @@ First 240 / added 160: 176/111, 41/34, 199/136, 66/36, 132/77. The 240-tree file
 | ik, fixed base | 102 | 98 = 24.5% | 67 = 16.8% |
 | hybrid, balancing, 50 % force | 209 | 217 = 54.3% | 205 = 51.3% |
 
+**Slip settings (2026-12-30).** "Raw" already = elliptic cones + impratio 10 + Newton (tolerance 1e-8). Without noslip, `MJ_IMPRATIO=100` gives the same
+result as noslip 5 on the 400 balancing trees: hybrid 300 = 75.0% (Wilson 70.5-79.0; vs noslip 5: 23 / 18, p = 0.53; vs raw 72 / 15, p < 1e-6), ik 85 = 21.3%
+(13 / 17, p = 0.58); hybrid vs ik 237 / 22. Files `mjsm/doc{,x}_{hyb,ik}_bal_imp100.csv`. 80-tree screen (hybrid): raw 41, impratio 10 + tolerance 1e-10 40,
+impratio 100 56, impratio 100 + tolerance 1e-10 53, noslip 2 58, noslip 5 58 (`mjsm/slip80_*.csv`).
+
 Files `mjsm/doc_*_{ns,raw}.csv`. Noslip 5: no bench differs from Isaac (p >= 0.21). Hybrid > ik, fixed > balancing (hybrid only) and
 100 % > 50 % force hold in both settings; ik fixed vs balancing does not (p = 0.44 / 0.10). Same rate, not the same trees (282/400 agree).
 The fixed-base runs of the first 240 were redone on 2026-12-30: `--fixed_base` first re-pinned the pelvis after each step and gave 0/240 (bench bug);
@@ -42,6 +50,14 @@ Hybrid vs ik, paired: balancing 231 gained / 19 lost, p = 1.8e-47; fixed base 24
 50 % vs 100 % force (hybrid, balancing): 15 gained / 93 lost, p = 6.4e-15; losses at the detach 34 -> 96; trees over 24.33 N 189 -> 117, over
 11.23 N 379 -> 296; mean carry force (median) 15.6 -> 7.0 N.
 Fixed vs balancing: hybrid 81 / 33, p = 8e-6; ik 74 / 47, p = 0.018. The reach differs as a whole (motion, sway correction, walking).
+
+### October 2026 system on the same 400 trees (2026-12-31, Isaac only)
+
+The system as last run on the robot (2026-10-21), robot information only: **81/400 = 20.3 %** (Wilson 16.6-24.5). Final hybrid on the same trees 287/400:
+226 trees won / 20 lost, McNemar p < 1e-44. Against `ik` (75/400): 68 / 62, p = 0.66. Outcomes: nothing in the hand after the pull 143, knocked off in the
+approach 134, hand short of the apple 19, lost during the carry 17, out of reach 6. Files `bench/doc_octA.csv` + `bench/doc_octB.csv`; run with
+`logs/v7_work/dococt.sh`. Limits: hanging apples with weight instead of the lab's light apples on magnets, ideal pads. It measures progress on the
+simulated task, not the real rate of October.
 
 ## Design comparisons (C1-C58) and observations without a bench (O1-O8)
 
