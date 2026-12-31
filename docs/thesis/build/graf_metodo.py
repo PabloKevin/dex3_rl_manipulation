@@ -1,7 +1,7 @@
 """Figuras de 3.5.2, 3.5.4 y 3.5.5: escena simulada, curvas de entrenamiento y máquina de estados de la cosecha."""
 import os, subprocess, glob, sys, json, numpy as np, matplotlib.pyplot as plt
 from PIL import Image
-from diagramas import O, RL, PR, UN, SE, FI, dot, nd, ejes, INI, FIN
+from diagramas import O, RL, PR, UN, SE, FI, SU, dot, nd, ejes, INI, FIN
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../"); C = f"{O}/curvas_v5_v6_v65.json"
 V = R + "logs/v7_work/video/orchard_def4/isaac_orchard_def4_pedc_s221.mp4"; f, ax = plt.subplots(2, 2, figsize=(7.1, 4.3), gridspec_kw=dict(wspace=.03, hspace=.12)); D = 46.28
 for x, k, b, t in zip(ax.flat, (1, 4, 6, 11), ((.03, .145, .65),) * 4, ("(a) Aproximación", "(b) Agarre", "(c) Desprendimiento", "(d) Depósito")):
@@ -22,7 +22,7 @@ f.savefig(f"{O}/curvas_entrenamiento.png", dpi=220, bbox_inches="tight", pad_inc
 # stm de la cosecha
 dot("stm_cosecha", ("stm", "Cosecha de una manzana (sistema híbrido, simulación)"), f'''
  i {INI}; f {FIN}; rankdir=TB;
- {nd("p","<b>Preparación</b><br/>la cámara mide la manzana,<br/>consulta el mapa, gira la cintura",PR)} {nd("w","<b>Traslado</b><br/>camina y vuelve<br/>a medir",UN)}
+ {nd("p","<b>Preparación</b><br/>la cámara mide la manzana; una red<br/>elige la llegada y el giro de cintura",SU)} {nd("w","<b>Traslado</b><br/>camina y vuelve<br/>a medir",UN)}
  {nd("a","<b>Aproximación</b><br/>punto de espera y avance, con la<br/>posición corregida por odometría",RL)} {nd("s","<b>Acomodamiento</b><br/>la palma avanza hasta sentir<br/>presión, 2,5 cm como máximo",PR)} {nd("g","<b>Agarre</b><br/>cierre conjunto, contacto<br/>y precarga",PR)} {nd("r","<b>Corrección</b><br/>reubica la palma<br/>y vuelve a cerrar",PR)}
  {nd("d","<b>Desprendimiento</b><br/>inclina la fruta hasta 75°<br/>o tira en línea recta",PR)} {nd("v","<b>Verificación</b><br/>¿los dedos siguen<br/>frenados por la fruta?",FI)} {nd("t","<b>Transporte</b><br/>trayectoria programada",PR)} {nd("b","<b>Depósito</b><br/>palma sobre la canasta<br/>y apertura",RL)} {nd("x","<b>Sin fruta en la mano</b><br/>brazo recogido: un intento más,<br/>si la cámara la ve",FI)}
  i->p; p->a [xlabel="alcanzable "]; p->w [constraint=false, label="lejos"]; w->p [constraint=false]; a->s; s->g; g->d [xlabel="pulgar y otro dedo frenados "]; g->r [constraint=false, label="  si no  "]; r->g [constraint=false]; d->v; v->t [xlabel="sí "]; t->b; b->f; {{rank=same; w; p;}} {{rank=same; r; g;}} {{rank=same; v; x;}}

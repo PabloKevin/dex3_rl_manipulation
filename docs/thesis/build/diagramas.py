@@ -2,7 +2,7 @@
 import os, subprocess, numpy as np, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 O = os.path.join(os.path.dirname(os.path.abspath(__file__)), "figuras")
 # relleno, borde. El epígrafe de cada figura explica el color.
-RL, PR, UN, SE, FI = ("#cce3fd", "#1757ac"), ("#fde0cd", "#b8480c"), ("#dedaf8", "#4a34a8"), ("#c9f0e6", "#00705a"), ("#efefef", "#666666")
+RL, PR, UN, SE, FI, SU = ("#cce3fd", "#1757ac"), ("#fde0cd", "#b8480c"), ("#dedaf8", "#4a34a8"), ("#c9f0e6", "#00705a"), ("#efefef", "#666666"), ("#fdebc0", "#8a5f00")  # SU: red con entrenamiento supervisado (mapa de llegada)
 def dot(n, frame, body, extra=""):
     s = f'''digraph G {{ graph [fontname="Liberation Sans", fontsize=11, labeljust=l, labelloc=t, newrank=true, nodesep=.3, ranksep=.32, splines=ortho, pad=.08 {extra}];
  node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", penwidth=1.3, margin=".14,.08"]; edge [fontname="Liberation Sans", fontsize=10, arrowsize=.75, penwidth=1.2];
@@ -15,9 +15,9 @@ INI = '[shape=circle, style=filled, fillcolor=black, color=black, label="", widt
 
 # act: cosecha de una manzana
 def act():
-    f, ax = plt.subplots(figsize=(7.1, 4.75)); ax.set_xlim(0, 100); ax.set_ylim(0, 67); ax.axis("off")
+    f, ax = plt.subplots(figsize=(7.1, 5.4)); ax.set_xlim(0, 100); ax.set_ylim(-9, 67); ax.axis("off")
     from matplotlib.patches import FancyBboxPatch, Polygon, Rectangle, Circle
-    ax.add_patch(Rectangle((.5, .5), 99, 66, fc="none", ec="#444", lw=1.1)); ax.add_patch(Polygon([[.5, 66.5], [37, 66.5], [37, 63.5], [35, 61.5], [.5, 61.5]], fc="white", ec="#444", lw=1.1)); ax.text(2, 64, "$\\bf{act}$ Cosecha de una manzana", va="center", fontsize=9)
+    ax.add_patch(Rectangle((.5, -8.5), 99, 75, fc="none", ec="#444", lw=1.1)); ax.add_patch(Polygon([[.5, 66.5], [37, 66.5], [37, 63.5], [35, 61.5], [.5, 61.5]], fc="white", ec="#444", lw=1.1)); ax.text(2, 64, "$\\bf{act}$ Cosecha de una manzana", va="center", fontsize=9)
     def bx(x, y, w, h, st, t, c):
         ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.6", fc=c[0], ec=c[1], lw=1.3)); ax.text(x + w / 2, y + h - 2.4, f"«{st}»", ha="center", va="center", fontsize=7.6); ax.text(x + w / 2, y + (h - 3.2) / 2, t, ha="center", va="center", fontsize=9, linespacing=1.15)
     def ar(P, ls="-"):
@@ -26,14 +26,14 @@ def act():
     def dia(x, y): ax.add_patch(Polygon([[x - 2.4, y], [x, y + 3], [x + 2.4, y], [x, y - 3]], fc="white", ec="k", lw=1.2, zorder=3))
     def fin(x, y): ax.add_patch(Circle((x, y), 1.7, fc="white", ec="k", lw=1.2)); ax.add_patch(Circle((x, y), 1.0, fc="k"))
     ax.add_patch(Circle((4.5, 51), 1.4, fc="k"))
-    bx(10, 45, 21, 12, "cámara", "Medir dónde está\nla manzana", SE); bx(37, 45, 27, 12, "programado", "Elegir la dirección de\nllegada y ubicar el robot", PR); bx(71, 45, 25, 12, "política aprendida", "$\\bf{Aproximación}$", RL)
-    bx(71, 26, 25, 12, "programado con tacto", "$\\bf{Agarre}$", PR); bx(39, 26, 25, 12, "programado", "$\\bf{Desprendimiento}$\ninclinación y tracción", PR); bx(4, 26, 21, 12, "programado", "Transporte y\ndepósito", PR)
-    dia(32, 32); dia(32, 18.5); fin(14.5, 18.5); fin(64, 18.5)
+    bx(10, 45, 21, 12, "cámara", "Medir dónde está\nla manzana", SE); bx(37, 45, 27, 12, "red supervisada", "Elegir la llegada\ny el giro de cintura", SU); bx(71, 45, 25, 12, "política aprendida", "$\\bf{Aproximación}$", RL)
+    bx(71, 26, 25, 12, "programado con tacto", "$\\bf{Agarre}$", PR); bx(39, 26, 25, 12, "programado", "$\\bf{Desprendimiento}$\ninclinación y tracción", PR); bx(4, 26, 21, 12, "programado", "Transporte", PR); bx(4, 10, 21, 12, "política aprendida", "Depósito", RL)
+    dia(32, 32); dia(32, 18.5); fin(29.5, 7); fin(64, 18.5)
     ar([(5.9, 51), (10, 51)]); ar([(31, 51), (37, 51)]); ar([(64, 51), (71, 51)]); ar([(83.5, 45), (83.5, 38)]); ar([(71, 32), (64, 32)]); ar([(39, 32), (34.4, 32)]); ar([(29.6, 32), (25, 32)])
-    ar([(14.5, 26), (14.5, 20.2)]); ar([(32, 29), (32, 21.5)]); ar([(34.4, 18.5), (62.3, 18.5)])
+    ar([(14.5, 26), (14.5, 22)]); ar([(14.5, 10), (14.5, 7), (27.8, 7)]); ar([(32, 29), (32, 21.5)]); ar([(34.4, 18.5), (62.3, 18.5)])
     ax.plot([29.6, 27.5, 27.5, 20.5], [18.5, 18.5, 41.5, 41.5], color="k", lw=1.15, ls="--"); ax.annotate("", (20.5, 45), (20.5, 41.3), arrowprops=dict(arrowstyle="-|>", color="k", lw=1.15, shrinkA=0, shrinkB=0))
-    ax.text(33.2, 24.3, "[sin fruta en la mano]", fontsize=8, va="center"); ax.text(36, 20.2, "[cayó o ya se reintentó]", fontsize=8, va="center"); ax.text(28.4, 41.6, "[la cámara la ve: un reintento]", fontsize=8, va="center"); ax.text(17, 18.5, "depositada", fontsize=8, va="center"); ax.text(66.5, 18.5, "no cosechada", fontsize=8, va="center")
-    ax.add_patch(FancyBboxPatch((4, 4), 92, 8, boxstyle="round,pad=0,rounding_size=1.6", fc=UN[0], ec=UN[1], lw=1.3)); ax.text(50, 8, "«controlador de Unitree»  Equilibrio y marcha durante toda la tarea", ha="center", va="center", fontsize=9)
+    ax.text(33.2, 24.3, "[sin fruta en la mano]", fontsize=8, va="center"); ax.text(36, 20.2, "[cayó o ya se reintentó]", fontsize=8, va="center"); ax.text(28.4, 41.6, "[la cámara la ve: un reintento]", fontsize=8, va="center"); ax.text(32, 7, "depositada", fontsize=8, va="center"); ax.text(66.5, 18.5, "no cosechada", fontsize=8, va="center")
+    ax.add_patch(FancyBboxPatch((4, -5.5), 92, 8, boxstyle="round,pad=0,rounding_size=1.6", fc=UN[0], ec=UN[1], lw=1.3)); ax.text(50, -1.5, "«controlador de Unitree»  Equilibrio y marcha durante toda la tarea", ha="center", va="center", fontsize=9)
     f.savefig(f"{O}/act_cosecha.png", dpi=220, bbox_inches="tight", pad_inches=.03); plt.close(f)
 plt.rcParams.update({"font.family": ["Liberation Sans", "DejaVu Sans"], "font.size": 9, "mathtext.fontset": "custom", "mathtext.rm": "Liberation Sans", "mathtext.it": "Liberation Sans:italic", "mathtext.bf": "Liberation Sans:bold"})
 act()
